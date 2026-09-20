@@ -1,5 +1,7 @@
 module github.com/baiello/brice-os
 
+// +scalingo install ./cmd/web
+
 go 1.27.1
 
 require github.com/gofiber/fiber/v3 v3.5.0
