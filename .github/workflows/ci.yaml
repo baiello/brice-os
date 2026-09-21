@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -19,3 +22,97 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: go build ./cmd/web
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+
+    env:
+      # Never interpolate GitHub expressions inside shell scripts: the tag name
+      # reaches the steps through the environment only.
+      RELEASE_TAG: ${{ github.ref_name }}
+
+    # A single deployment at a time. Queued runs wait instead of cancelling a
+    # deployment that is already live on Scalingo.
+    concurrency:
+      group: deploy-scalingo
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: the tagged commit must be checked against main.
+          fetch-depth: 0
+
+      - name: Check deployment configuration
+        env:
+          SCALINGO_APP: ${{ vars.SCALINGO_APP }}
+          SCALINGO_REGION: ${{ vars.SCALINGO_REGION }}
+          SCALINGO_API_TOKEN: ${{ secrets.SCALINGO_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "${SCALINGO_APP:-}" ] || missing="$missing vars.SCALINGO_APP"
+          [ -n "${SCALINGO_REGION:-}" ] || missing="$missing vars.SCALINGO_REGION"
+          [ -n "${SCALINGO_API_TOKEN:-}" ] || missing="$missing secrets.SCALINGO_API_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "Missing required deployment configuration:$missing" >&2
+            exit 1
+          fi
+
+      - name: Check the tag points at a commit on main
+        run: |
+          set -euo pipefail
+          # Works for annotated tags too: peel whatever the ref points at down
+          # to a commit.
+          tag_commit="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          main_commit="$(git rev-parse --verify refs/remotes/origin/main)"
+          if ! git merge-base --is-ancestor "$tag_commit" "$main_commit"; then
+            echo "Tag $RELEASE_TAG ($tag_commit) is not on main ($main_commit). Aborting." >&2
+            exit 1
+          fi
+          echo "TAG_COMMIT=$tag_commit" >> "$GITHUB_ENV"
+
+      - name: Install Scalingo CLI 1.49.0
+        env:
+          SCALINGO_CLI_VERSION: "1.49.0"
+        run: |
+          set -euo pipefail
+          archive="scalingo_${SCALINGO_CLI_VERSION}_linux_amd64.tar.gz"
+          base="https://github.com/Scalingo/cli/releases/download/${SCALINGO_CLI_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o checksums.txt "$base/checksums.txt"
+          grep " $archive\$" checksums.txt | sha256sum --check --strict -
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/scalingo_${SCALINGO_CLI_VERSION}_linux_amd64" >> "$GITHUB_PATH"
+
+      - name: Build source archive
+        run: |
+          set -euo pipefail
+          staging="$RUNNER_TEMP/staging"
+          # The source tree is never modified: the tagged commit is exported to
+          # a staging directory and the version hook is added there only.
+          rm -rf "$staging"
+          mkdir -p "$staging"
+          git archive --format=tar --prefix=brice-os/ "$TAG_COMMIT" \
+            | tar -x -C "$staging"
+          mkdir -p "$staging/brice-os/.profile.d"
+          # Scalingo sources .profile.d/*.sh at container boot, so APP_VERSION
+          # is carried by the deployed artifact itself. Python quotes the tag,
+          # so the hook never evaluates or interpolates it.
+          python3 -c 'import shlex, sys; open(sys.argv[2], "w").write("export APP_VERSION=%s\n" % shlex.quote(sys.argv[1]))' \
+            "$RELEASE_TAG" "$staging/brice-os/.profile.d/app-version.sh"
+          tar -czf "$RUNNER_TEMP/brice-os.tar.gz" -C "$staging" brice-os
+
+      - name: Deploy to Scalingo
+        env:
+          SCALINGO_API_TOKEN: ${{ secrets.SCALINGO_API_TOKEN }}
+          SCALINGO_APP: ${{ vars.SCALINGO_APP }}
+          SCALINGO_REGION: ${{ vars.SCALINGO_REGION }}
+        run: |
+          set -euo pipefail
+          scalingo --region "$SCALINGO_REGION" --app "$SCALINGO_APP" \
+            deploy "$RUNNER_TEMP/brice-os.tar.gz" "$RELEASE_TAG"
