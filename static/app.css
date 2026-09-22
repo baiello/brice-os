@@ -57,17 +57,30 @@ label{color:var(--ink-2);font-size:12px}
 
 /* The resting border is the only thing that says where the field is, so it is
    held to the 3:1 contrast of a user-interface component boundary. */
-input[type=text],input[type=password]{
+input[type=text],input[type=email],input[type=password]{
   width:100%;
   padding:7px 8px;
   border:1px solid var(--ink-3);
   border-radius:var(--r);
   background:#fff;
 }
-input[type=text]:focus,input[type=password]:focus{
+input[type=text]:focus,input[type=email]:focus,input[type=password]:focus{
   border-color:var(--blue);
   background:var(--blue-soft);
 }
+
+/* The refusal a sign-in gets: stated in the flow of the form, before the
+   fields, so a screen reader meets it on the way in. */
+.error{
+  margin:0;
+  padding:7px 8px;
+  border:1px solid #d23c3c;
+  border-radius:var(--r);
+  background:#fdeaea;
+  color:#8f1f1f;
+}
+
+.who{margin:0;color:var(--ink-2)}
 
 .btn{
   padding:8px 12px;
@@ -93,5 +106,5 @@ input[type=text]:focus,input[type=password]:focus{
 @media (max-width:420px){
   body{padding:8px;align-items:flex-start}
   .card{max-width:none;padding:16px}
-  input[type=text],input[type=password]{font-size:16px}
+  input[type=text],input[type=email],input[type=password]{font-size:16px}
 }

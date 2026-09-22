@@ -1,0 +1,14 @@
+{
+  "name": "Brice OS",
+  "addons": [
+    {
+      "plan": "postgresql:postgresql-starter-512",
+      "options": {
+        "version": "17"
+      }
+    }
+  ],
+  "scripts": {
+    "first-deploy": "web db migrate up"
+  }
+}

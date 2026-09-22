@@ -3,68 +3,51 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
-
-	"github.com/baiello/brice-os/templates"
 )
 
-func get(t *testing.T, method, target string) (*http.Response, string) {
-	t.Helper()
+func TestLoginPageIsServedInEnglish(t *testing.T) {
+	db, _ := signedUpDB(t)
+	b := newBrowser(t, newTestApp(t, db))
 
-	res, err := newApp().Test(httptest.NewRequest(method, target, nil))
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, target, err)
+	res, body := b.get("/login")
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET /login = %d, want %d", res.StatusCode, http.StatusOK)
 	}
-	defer res.Body.Close()
-
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatalf("reading body of %s %s: %v", method, target, err)
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
 	}
-
-	return res, string(body)
-}
-
-func TestLoginPageIsServedOnBothRoutes(t *testing.T) {
-	for _, target := range []string{"/", "/login"} {
-		t.Run(target, func(t *testing.T) {
-			res, body := get(t, http.MethodGet, target)
-
-			if res.StatusCode != http.StatusOK {
-				t.Fatalf("GET %s = %d, want %d", target, res.StatusCode, http.StatusOK)
-			}
-			if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-				t.Errorf("GET %s Content-Type = %q, want text/html", target, ct)
-			}
-			if !strings.Contains(body, `<html lang="en">`) {
-				t.Errorf("GET %s: page is not declared as English", target)
-			}
-		})
-	}
-}
-
-func TestLoginPageIsTheRenderedComponent(t *testing.T) {
-	want, err := templates.RenderLogin(context.Background(), templates.English)
-	if err != nil {
-		t.Fatalf("RenderLogin: %v", err)
+	if !strings.Contains(body, `<html lang="en">`) {
+		t.Error("the page is not declared as English")
 	}
 
-	_, body := get(t, http.MethodGet, "/login")
-
-	if body != string(want) {
-		t.Error("the served page is not the component rendered with the English page data")
+	wants := []string{
+		`<label for="email">Email</label>`,
+		`<label for="password">Password</label>`,
+		`id="email"`,
+		`name="email"`,
+		`type="email"`,
+		`inputmode="email"`,
+		`autocomplete="username"`,
+		`id="password"`,
+		"Sign in",
+	}
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("the sign-in page is missing %q", want)
+		}
 	}
 }
 
 func TestLoginHandlerRendersWithTheRequestContext(t *testing.T) {
-	app := newApp()
+	db, _ := signedUpDB(t)
+	app := newTestApp(t, db)
 
 	fctx := &fasthttp.RequestCtx{}
 	c := app.AcquireCtx(fctx)
@@ -74,81 +57,62 @@ func TestLoginHandlerRendersWithTheRequestContext(t *testing.T) {
 	cancel()
 	c.SetContext(ctx)
 
-	err := login(c)
+	err := newServer(db, prodConfig).showLogin(c)
 
 	if !errors.Is(err, fiber.ErrInternalServerError) {
-		t.Errorf("login with a cancelled request context = %v, want a plain 500", err)
+		t.Errorf("the sign-in page with a cancelled request context = %v, want a plain 500", err)
 	}
 	if body := fctx.Response.Body(); len(body) != 0 {
-		t.Errorf("login wrote %d bytes of page body on failure, want none", len(body))
+		t.Errorf("the failed render wrote %d bytes of page body, want none", len(body))
 	}
 }
 
-func TestLoginPageShowsEnglishLabelsAndDisabledButton(t *testing.T) {
-	_, body := get(t, http.MethodGet, "/login")
+// The identifier is the address and nothing else: no username field survives
+// under another name, and autocomplete="username" is the WHATWG token for the
+// sign-in identifier, not a second field.
+func TestTheSignInPageOffersNoUsernameField(t *testing.T) {
+	db, _ := signedUpDB(t)
+	b := newBrowser(t, newTestApp(t, db))
 
-	wants := []string{
-		`<label for="username">Username</label>`,
-		`<label for="password">Password</label>`,
-		`id="username"`,
-		`id="password"`,
-		"Sign in",
-	}
-	for _, want := range wants {
-		if !strings.Contains(body, want) {
-			t.Errorf("login page is missing %q", want)
-		}
-	}
+	_, body := b.get("/login")
 
-	if !strings.Contains(body, `<button type="button" disabled`) {
-		t.Error("the Sign in button must be an inert disabled button, not a submit button")
-	}
-}
-
-func TestLoginPageShowsNoNotice(t *testing.T) {
-	_, body := get(t, http.MethodGet, "/login")
-
-	for _, unwanted := range []string{
-		"not connected",
-		"interface only",
-		`class="note"`,
-		`id="note"`,
-		"aria-describedby",
-	} {
+	for _, unwanted := range []string{"Username", `name="username"`, `id="username"`, "for=\"username\""} {
 		if strings.Contains(body, unwanted) {
-			t.Errorf("login page still contains the removed notice %q", unwanted)
+			t.Errorf("the sign-in page still carries %q", unwanted)
 		}
 	}
 }
 
-func TestLoginPageSubmitsNothing(t *testing.T) {
-	_, body := get(t, http.MethodGet, "/login")
+func TestThereIsNoWayToRegisterOrResetAPassword(t *testing.T) {
+	db, _ := signedUpDB(t)
+	b := newBrowser(t, newTestApp(t, db))
 
-	for _, unwanted := range []string{"<form", "action=", "method=", "type=\"submit\"", "fetch(", "<script"} {
+	_, body := b.get("/login")
+	for _, unwanted := range []string{"register", "Register", "Forgot", "reset", "Google", "Sign up"} {
 		if strings.Contains(body, unwanted) {
-			t.Errorf("login page must not contain %q", unwanted)
+			t.Errorf("the sign-in page offers %q, and this application has a single account created from the command line", unwanted)
 		}
+	}
+
+	for _, target := range []string{"/register", "/signup", "/password/reset", "/auth/google", "/oauth/callback"} {
+		res, _ := b.get(target)
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", target, res.StatusCode)
+		}
+	}
+
+	// Signing out is a form post, never a link something else can follow.
+	res, _ := b.get("/logout")
+	if res.StatusCode != http.StatusMethodNotAllowed && res.StatusCode != http.StatusNotFound {
+		t.Errorf("GET /logout = %d, want it refused", res.StatusCode)
 	}
 }
 
-func TestNoAuthenticationRoutes(t *testing.T) {
-	targets := []struct{ method, target string }{
-		{http.MethodPost, "/login"},
-		{http.MethodPost, "/"},
-		{http.MethodGet, "/logout"},
-	}
+func TestStylesheetIsServedWithoutASession(t *testing.T) {
+	db, _ := signedUpDB(t)
+	b := newBrowser(t, newTestApp(t, db))
 
-	for _, tt := range targets {
-		res, _ := get(t, tt.method, tt.target)
-
-		if res.StatusCode == http.StatusOK {
-			t.Errorf("%s %s = 200, want no such route", tt.method, tt.target)
-		}
-	}
-}
-
-func TestStylesheetIsServed(t *testing.T) {
-	res, body := get(t, http.MethodGet, "/static/app.css")
+	res, body := b.get("/static/app.css")
 
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("GET /static/app.css = %d, want %d", res.StatusCode, http.StatusOK)
