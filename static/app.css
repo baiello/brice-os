@@ -1,0 +1,97 @@
+/* Brice OS — sober work-application styling.
+   Tokens and the body font come from the V6 cockpit mock-up. Compact, light,
+   no marketing gloss, no JavaScript. */
+
+:root{
+  --ink:#25272d;
+  --ink-2:#5b6069;
+  --ink-3:#8a8f99;
+  --line:#e4e6ea;
+  --side:#f6f7f8;
+  --blue:#2869d8;
+  --blue-soft:#eaf1fd;
+  --r:6px;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+
+body{
+  margin:0;
+  background:var(--side);
+  color:var(--ink);
+  font:13px/1.45 Arial, "Helvetica Neue", Helvetica, sans-serif;
+  -webkit-font-smoothing:antialiased;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+}
+
+button,input{font:inherit;color:inherit}
+::selection{background:#d5e3fb}
+
+/* A focus ring that is always visible, on every interactive element. */
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px;border-radius:3px}
+
+.card{
+  width:100%;
+  max-width:360px;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:var(--r);
+  padding:20px;
+}
+
+h1{
+  margin:0 0 14px;
+  font-size:15px;
+  font-weight:700;
+  letter-spacing:.2px;
+}
+
+.group{display:flex;flex-direction:column;gap:12px}
+.field{display:flex;flex-direction:column;gap:4px}
+
+label{color:var(--ink-2);font-size:12px}
+
+/* The resting border is the only thing that says where the field is, so it is
+   held to the 3:1 contrast of a user-interface component boundary. */
+input[type=text],input[type=password]{
+  width:100%;
+  padding:7px 8px;
+  border:1px solid var(--ink-3);
+  border-radius:var(--r);
+  background:#fff;
+}
+input[type=text]:focus,input[type=password]:focus{
+  border-color:var(--blue);
+  background:var(--blue-soft);
+}
+
+.btn{
+  padding:8px 12px;
+  border:1px solid var(--blue);
+  border-radius:var(--r);
+  background:var(--blue);
+  color:#fff;
+  font-weight:700;
+}
+
+/* The button is disabled, and it says so: greyed out, and no pointer cursor
+   promising something will happen. */
+.btn:disabled{
+  background:#fff;
+  color:var(--ink-3);
+  border-color:var(--line);
+  cursor:not-allowed;
+}
+
+/* One column is already the layout; on small screens only the padding needs
+   to give way — and the fields, which iOS Safari zooms into below 16px and
+   never zooms back out of. The rest of the typography stays compact. */
+@media (max-width:420px){
+  body{padding:8px;align-items:flex-start}
+  .card{max-width:none;padding:16px}
+  input[type=text],input[type=password]{font-size:16px}
+}

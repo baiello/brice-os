@@ -19,7 +19,13 @@ jobs:
           go-version-file: go.mod
 
       - run: go mod download
-      - run: go test ./...
+
+      # *_templ.go is generated here by the same hook Scalingo's buildpack runs.
+      - name: Generate the templ components
+        run: ./bin/go-pre-compile
+
+      # -race runs the same tests, so a plain `go test` would only repeat them.
+      - run: go test -race ./...
       - run: go vet ./...
       - run: go build ./cmd/web
 
@@ -89,12 +95,16 @@ jobs:
           tar -xzf "$archive"
           echo "$RUNNER_TEMP/scalingo_${SCALINGO_CLI_VERSION}_linux_amd64" >> "$GITHUB_PATH"
 
+      # No Go toolchain is needed here any more: the archive carries the .templ
+      # sources and bin/go-pre-compile, and Scalingo's buildpack runs that hook
+      # to generate the *_templ.go files on the builder, with the templ version
+      # pinned in go.mod.
       - name: Build source archive
         run: |
           set -euo pipefail
           staging="$RUNNER_TEMP/staging"
           # The source tree is never modified: the tagged commit is exported to
-          # a staging directory and the version hook is added there only.
+          # a staging directory, and the version hook is added there only.
           rm -rf "$staging"
           mkdir -p "$staging"
           git archive --format=tar --prefix=brice-os/ "$TAG_COMMIT" \
