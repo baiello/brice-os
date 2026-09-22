@@ -12,16 +12,44 @@ templ Login(page LoginPage) {
 		<body>
 			<main class="card">
 				<h1 id="signin">{ page.Heading }</h1>
-				<div class="group" role="group" aria-labelledby="signin">
+				<form method="post" action="/login" class="group" aria-labelledby="signin">
+					if page.Error != "" {
+						<p class="error" role="alert">{ page.Error }</p>
+					}
+					<input type="hidden" name="_csrf" value={ page.CSRFToken }/>
 					<div class="field">
-						<label for="username">{ page.UsernameLabel }</label>
-						<input id="username" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"/>
+						<label for="email">{ page.EmailLabel }</label>
+						<input id="email" name="email" type="email" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required/>
 					</div>
 					<div class="field">
 						<label for="password">{ page.PasswordLabel }</label>
-						<input id="password" type="password"/>
+						<input id="password" name="password" type="password" autocomplete="current-password" required/>
 					</div>
-					<button type="button" disabled class="btn">{ page.SubmitLabel }</button>
+					<button type="submit" class="btn">{ page.SubmitLabel }</button>
+				</form>
+			</main>
+		</body>
+	</html>
+}
+
+templ Home(page HomePage) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ page.Title } &middot; Brice OS</title>
+			<link rel="stylesheet" href="/static/app.css"/>
+		</head>
+		<body>
+			<main class="card">
+				<h1>{ page.Heading }</h1>
+				<div class="group">
+					<p class="who">{ page.Greeting() }</p>
+					<form method="post" action="/logout">
+						<input type="hidden" name="_csrf" value={ page.CSRFToken }/>
+						<button type="submit" class="btn">{ page.SubmitLabel }</button>
+					</form>
 				</div>
 			</main>
 		</body>

@@ -1,18 +1,23 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"log"
 	"os"
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/baiello/brice-os/internal/store"
 	"github.com/baiello/brice-os/static"
-	"github.com/baiello/brice-os/templates"
 )
 
-func listenAddress(port string) string {
+func listenAddress(port string, loopback bool) string {
 	if port == "" {
 		port = "8080"
+	}
+	if loopback {
+		return "127.0.0.1:" + port
 	}
 
 	return ":" + port
@@ -24,22 +29,22 @@ func send(c fiber.Ctx, contentType string, body []byte) error {
 	return c.Send(body)
 }
 
-func login(c fiber.Ctx) error {
-	page, err := templates.RenderLogin(c.Context(), templates.English)
-	if err != nil {
-		log.Printf("sign-in page: %v", err)
+func newApp(db *store.DB, cfg config) *fiber.App {
+	app := fiber.New(fiber.Config{
+		BodyLimit: maxBodyBytes,
+		// Forwarded headers are never read, here or anywhere: the expected
+		// origin comes from the request itself, or from APP_ORIGIN.
+		TrustProxy: false,
+	})
 
-		return fiber.ErrInternalServerError
-	}
+	s := newServer(db, cfg)
 
-	return send(c, fiber.MIMETextHTMLCharsetUTF8, page)
-}
+	app.Use(securityHeaders(cfg))
 
-func newApp() *fiber.App {
-	app := fiber.New()
-
-	app.Get("/", login)
-	app.Get("/login", login)
+	app.Get("/", s.home)
+	app.Get("/login", s.showLogin)
+	app.Post("/login", s.submitLogin)
+	app.Post("/logout", s.logout)
 
 	app.Get("/static/app.css", func(c fiber.Ctx) error {
 		return send(c, "text/css; charset=utf-8", static.AppCSS)
@@ -48,6 +53,68 @@ func newApp() *fiber.App {
 	return app
 }
 
+// securityHeaders applies to every response, including the stylesheet. HSTS is
+// what keeps a second visit off plain http, where a look-alike form could take
+// the password; the development mode serves http on purpose, so it is spared.
+// No includeSubDomains: this deployment does not speak for its subdomains.
+func securityHeaders(cfg config) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
+		c.Set(fiber.HeaderXFrameOptions, "DENY")
+		c.Set(fiber.HeaderContentSecurityPolicy, "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		if !cfg.devInsecure {
+			c.Set(fiber.HeaderStrictTransportSecurity, "max-age=31536000")
+		}
+
+		return c.Next()
+	}
+}
+
+// serve boots the HTTP server. Every page it serves is either the sign-in form
+// or private, so the database is required: there is nothing to fall back to.
+//
+// It returns its error rather than exiting, so the pool is released on the way
+// out instead of being abandoned by a log.Fatal that skips the defers.
+func serve(ctx context.Context, getenv func(string) string) error {
+	cfg, err := newConfig(getenv)
+	if err != nil {
+		return err
+	}
+
+	db, err := openDatabase(ctx, getenv, serverNeedsDatabase)
+	if err != nil {
+		return fmt.Errorf("connecting to the database: %w", err)
+	}
+	defer db.Close()
+
+	// The development mode turns the cookie protections off, so it is bound to
+	// the loopback: nothing on the network can reach it.
+	return newApp(db, cfg).Listen(listenAddress(getenv("PORT"), cfg.devInsecure))
+}
+
+// main is the server when it is called with no argument, and the command line
+// tool when it is called with one. One binary is what makes `db migrate` run
+// the migrations of the commit that is deployed, from the container that is
+// deployed, with no second artifact to keep in step.
 func main() {
-	log.Fatal(newApp().Listen(listenAddress(os.Getenv("PORT"))))
+	args := os.Args[1:]
+	if len(args) == 0 {
+		if err := serve(context.Background(), os.Getenv); err != nil {
+			log.Fatal(err)
+		}
+
+		return
+	}
+
+	command := cli{
+		getenv: os.Getenv,
+		stdin:  os.Stdin,
+		stdout: os.Stdout,
+		stderr: os.Stderr,
+	}
+
+	if err := run(context.Background(), command, args); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
