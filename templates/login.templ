@@ -1,0 +1,29 @@
+package templates
+
+templ Login(page LoginPage) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ page.Title } &middot; Brice OS</title>
+			<link rel="stylesheet" href="/static/app.css"/>
+		</head>
+		<body>
+			<main class="card">
+				<h1 id="signin">{ page.Heading }</h1>
+				<div class="group" role="group" aria-labelledby="signin">
+					<div class="field">
+						<label for="username">{ page.UsernameLabel }</label>
+						<input id="username" type="text" autocapitalize="none" autocorrect="off" spellcheck="false"/>
+					</div>
+					<div class="field">
+						<label for="password">{ page.PasswordLabel }</label>
+						<input id="password" type="password"/>
+					</div>
+					<button type="button" disabled class="btn">{ page.SubmitLabel }</button>
+				</div>
+			</main>
+		</body>
+	</html>
+}
