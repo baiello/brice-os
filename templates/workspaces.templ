@@ -137,29 +137,38 @@ templ WorkspacePage(l Layout, w store.Workspace) {
 						</span>
 					</div>
 				</div>
-				<a class="btn" href={ templ.SafeURL(workspacePath(w) + "/rename") } aria-label="Renommer l'espace">
+				<a class="btn" href={ templ.SafeURL(workspacePath(w) + "/edit") } aria-label="Modifier l'espace">
 					<span class="ic">
 						@icon("edit", 14)
 					</span>
-					<span class="btxt">Renommer</span>
+					<span class="btxt">Modifier</span>
 				</a>
 			</div>
 			<div class="body">
-				<div class="empty">
-					<div class="eic">
-						@icon("folder", 18)
+				if w.Description != "" || w.UserRoleContext != "" {
+					<div class="context">
+						if w.Description != "" {
+							<section class="row" aria-labelledby="h-desc">
+								<h2 class="row-label" id="h-desc">Description de l’espace</h2>
+								<p>{ w.Description }</p>
+							</section>
+						}
+						if w.UserRoleContext != "" {
+							<section class="row" aria-labelledby="h-role">
+								<h2 class="row-label" id="h-role">Mon rôle dans cet espace</h2>
+								<p>{ w.UserRoleContext }</p>
+							</section>
+						}
 					</div>
-					<h2>Cet espace est vide</h2>
-					<p>Rien n'y est encore rattaché.</p>
-				</div>
+				}
 			</div>
 		</div>
 	}
 }
 
 // formPage is the frame of a dedicated form page: the link back to where the
-// form was opened from, the title, and Annuler / submit.
-templ formPage(l Layout, title, action, submit string) {
+// form was opened from, the title, and submit / Annuler.
+templ formPage(l Layout, title, action, submit string, rows bool) {
 	@shell(l) {
 		<form method="post" action={ templ.SafeURL(action) } class="view" novalidate aria-labelledby="form-title">
 			<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
@@ -176,11 +185,11 @@ templ formPage(l Layout, title, action, submit string) {
 				</div>
 			</div>
 			<div class="body">
-				<div class="formwrap">
+				<div class={ "formwrap", templ.KV("rows", rows), templ.KV("create", !rows) }>
 					{ children... }
 					<div class="actions">
-						<a class="btn" href={ templ.SafeURL(l.origin()) }>Annuler</a>
 						<button type="submit" class="btn primary">{ submit }</button>
+						<a class="btn" href={ templ.SafeURL(l.origin()) }>Annuler</a>
 					</div>
 				</div>
 			</div>
@@ -191,29 +200,34 @@ templ formPage(l Layout, title, action, submit string) {
 templ nameField(f WorkspaceForm, focus bool) {
 	<div class={ "fr", templ.KV("bad", f.NameError != "") }>
 		<label class="l" for="name">Nom</label>
-		<input
-			type="text"
-			id="name"
-			name="name"
-			value={ f.Name }
-			autocomplete="off"
-			required
-			if focus {
-				autofocus
-			}
-			if f.NameError != "" {
-				aria-invalid="true"
-				aria-describedby="name-err"
-			}
-		/>
-		if f.NameError != "" {
-			<div class="err" id="name-err">{ f.NameError }</div>
-		}
+		@nameInput(f, focus)
 	</div>
 }
 
+templ nameInput(f WorkspaceForm, focus bool) {
+	<input
+		type="text"
+		id="name"
+		name="name"
+		value={ f.Name }
+		autocomplete="off"
+		required
+		if focus {
+			autofocus
+		}
+		if f.NameError != "" {
+			aria-invalid="true"
+			aria-describedby="name-err"
+		}
+	/>
+	if f.NameError != "" {
+		<div class="err" id="name-err">{ f.NameError }</div>
+	}
+}
+
+// CreatePage focuses the first field in error, or the first type.
 templ CreatePage(l Layout, f WorkspaceForm) {
-	@formPage(l, "Créer un espace", "/workspaces", "Créer") {
+	@formPage(l, "Créer un espace", "/workspaces", "Créer", false) {
 		if l.Current != nil {
 			<input type="hidden" name="from" value={ l.Current.ID }/>
 		}
@@ -233,7 +247,7 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 							value={ t }
 							checked?={ f.Type == t }
 							required
-							if i == 0 && (f.TypeError != "" || f.NameError == "") {
+							if i == 0 && (f.TypeError != "" || f.NameError == "" && f.DescriptionError == "" && f.UserRoleContextError == "") {
 								autofocus
 							}
 						/>
@@ -248,12 +262,72 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 				<div class="err" id="type-err">{ f.TypeError }</div>
 			}
 		</fieldset>
-		@nameField(f, f.NameError != "" && f.TypeError == "")
+		@nameField(f, f.TypeError == "" && f.NameError != "")
+		<div class="ctx">
+			@stackedTextField("description", "Description de l’espace", "Ex. : cabinet de conseil de 12 personnes, spécialisé en stratégie industrielle.", f.Description, f.DescriptionError, f.TypeError == "" && f.NameError == "" && f.DescriptionError != "")
+			@stackedTextField("user_role_context", "Mon rôle dans cet espace", "Ex. : je pilote les missions et la relation client.", f.UserRoleContext, f.UserRoleContextError, f.TypeError == "" && f.NameError == "" && f.DescriptionError == "" && f.UserRoleContextError != "")
+		</div>
 	}
 }
 
-templ RenamePage(l Layout, f WorkspaceForm) {
-	@formPage(l, "Renommer l'espace", workspacePath(*l.Current)+"/rename", "Enregistrer") {
-		@nameField(f, true)
+templ row(field, label, hint string, bad bool) {
+	<div class={ "fr row", templ.KV("bad", bad) }>
+		<div class="lcol">
+			<label class="l" for={ field }>{ label }</label>
+			if hint != "" {
+				<span class="opt" id={ field + "-hint" }>{ hint }</span>
+			}
+		</div>
+		<div class="fcol">
+			{ children... }
+		</div>
+	</div>
+}
+
+templ textField(field, label, value, err string, focus bool) {
+	@row(field, label, textHint, err != "") {
+		@textArea(field, value, err, "", focus)
+	}
+}
+
+// stackedTextField is textField for the create form, label above.
+templ stackedTextField(field, label, placeholder, value, err string, focus bool) {
+	<div class={ "fr", templ.KV("bad", err != "") }>
+		<div class="fh">
+			<label class="l" for={ field }>{ label }</label>
+			<span class="opt" id={ field + "-hint" }>{ textHint }</span>
+		</div>
+		@textArea(field, value, err, placeholder, focus)
+	</div>
+}
+
+templ textArea(field, value, err, placeholder string, focus bool) {
+	<textarea
+		id={ field }
+		name={ field }
+		aria-describedby={ describedBy(field, err) }
+		if placeholder != "" {
+			placeholder={ placeholder }
+		}
+		if err != "" {
+			aria-invalid="true"
+		}
+		if focus {
+			autofocus
+		}
+	>{ value }</textarea>
+	if err != "" {
+		<div class="err" id={ field + "-err" }>{ err }</div>
+	}
+}
+
+// EditPage focuses the first field in error, or the name.
+templ EditPage(l Layout, f WorkspaceForm) {
+	@formPage(l, "Modifier l’espace", workspacePath(*l.Current)+"/edit", "Enregistrer", true) {
+		@row("name", "Nom", "", f.NameError != "") {
+			@nameInput(f, f.NameError != "" || f.DescriptionError == "" && f.UserRoleContextError == "")
+		}
+		@textField("description", "Description de l’espace", f.Description, f.DescriptionError, f.NameError == "" && f.DescriptionError != "")
+		@textField("user_role_context", "Mon rôle dans cet espace", f.UserRoleContext, f.UserRoleContextError, f.NameError == "" && f.DescriptionError == "" && f.UserRoleContextError != "")
 	}
 }

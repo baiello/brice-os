@@ -78,7 +78,7 @@ go run ./cmd/web db migrate down --confirm-destructive
 
 `up` applies pending migrations. `down` undoes **one migration and deletes its data**; back up first. Application rollbacks never run `down` automatically.
 
-Databases from earlier iterations of this PR must be recreated before using this schema, including review databases.
+Existing databases, review ones included, are brought up to date with `db migrate up`, which applies only the pending migrations; nothing needs recreating.
 
 ## Deployment
 

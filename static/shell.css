@@ -24,7 +24,7 @@ body{
   font:13px/1.45 Arial, "Helvetica Neue", Helvetica, sans-serif;
   -webkit-font-smoothing:antialiased;
 }
-button,input{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit;text-decoration:none}
 ul{margin:0;padding:0;list-style:none}
@@ -122,7 +122,7 @@ ul{margin:0;padding:0;list-style:none}
 .head .back:hover{background:var(--hover);color:var(--ink)}
 .head .back .ic{display:flex}
 .head .back .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.formwrap{max-width:480px;padding:16px 14px 28px}
+.formwrap{padding:16px 14px 28px}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
 .fr{margin:0 0 12px;padding:0;border:0;min-width:0}
 .fr label.l,.fr legend{display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;padding:0}
@@ -145,6 +145,49 @@ ul{margin:0;padding:0;list-style:none}
 .types label:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:-2px}
 .types .ic{display:flex}
 
+/* ---------- workspace context and its form: labels beside, rows apart ---------- */
+:root{--label-col:176px;--col-gap:36px}
+.row{
+  display:grid;grid-template-columns:var(--label-col) minmax(0,1fr);column-gap:var(--col-gap);
+  align-items:baseline;padding:30px 14px 32px;
+}
+.context{padding:0 0 32px}
+.context .row{border-bottom:1px solid var(--line)}
+.row-label{margin:0;font-size:12.5px;line-height:1.4;font-weight:bold;color:var(--ink-2)}
+.context p{margin:0;font-size:14px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
+.formwrap.rows{padding:0 0 28px}
+.fr.row{margin:0;padding:24px 14px;align-items:start}
+.fr.row + .fr.row{border-top:1px solid var(--line)}
+.fr .lcol{padding-top:7px;min-width:0}
+.fr .lcol label.l{margin:0;font-size:12.5px;line-height:1.4;font-weight:bold;color:var(--ink-2)}
+.fr .opt{display:block;margin-top:4px;font-size:11.5px;line-height:1.4;color:var(--ink-3)}
+.fr .fcol{min-width:0}
+.fr.row input[type=text]{height:32px;padding:0 10px}
+.fr textarea{
+  display:block;width:100%;height:180px;min-height:120px;resize:vertical;
+  border:1px solid var(--ink-3);border-radius:var(--r);padding:8px 10px;font-size:14px;line-height:1.6;background:#fff;
+}
+.fr textarea:focus{border-color:var(--blue);background:var(--blue-soft);outline:none;box-shadow:0 0 0 1px var(--blue)}
+.fr.bad textarea{border-color:var(--red)}
+.formwrap.rows .actions{
+  margin:0;padding:16px 14px 0 calc(14px + var(--label-col) + var(--col-gap));justify-content:flex-start;
+}
+
+/* ---------- create form: full width, compact type choice, context side by side ---------- */
+.formwrap.create{padding:22px 24px 32px}
+.formwrap.create .fr{margin-bottom:22px}
+.formwrap.create .fr label.l,.formwrap.create .fr legend{margin-bottom:6px;font-size:12.5px;font-weight:bold}
+.formwrap.create .types{display:inline-flex;max-width:100%}
+.formwrap.create .types label{flex:0 0 auto;min-width:128px;padding:0 16px;height:32px}
+.formwrap.create .fr input[type=text]{height:32px;padding:0 10px}
+.ctx{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));column-gap:24px}
+.fh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;margin-bottom:6px}
+.formwrap.create .fh label.l{margin:0}
+.fr .fh .opt{margin:0}
+.ctx textarea{height:140px;min-height:88px}
+.fr textarea::placeholder{color:var(--ink-3)}
+.formwrap.create .actions{justify-content:flex-start;margin-top:4px;padding-top:18px}
+
 .scrim{display:none}
 
 /* ---------- mobile: the sidebar becomes a drawer, opened by #menu ---------- */
@@ -163,6 +206,21 @@ ul{margin:0;padding:0;list-style:none}
   .srow{height:44px}
   .fr input[type=text]{font-size:16px}
   .fr input[type=text],.types label{height:40px}
-  .formwrap{padding:14px 12px 24px;max-width:none}
+  .formwrap{padding:14px 12px 24px}
   .actions .btn{flex:1;justify-content:center;height:40px}
+  .row{grid-template-columns:minmax(0,1fr);row-gap:8px;padding:22px 12px 24px}
+  .context{padding-bottom:24px}
+  .context p{font-size:15px;line-height:1.65}
+  .fr.row{padding:18px 12px 20px}
+  .fr.row input[type=text]{height:40px}
+  .fr .lcol{padding-top:0;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
+  .fr .opt{margin-top:0}
+  .fr textarea{font-size:16px}
+  .formwrap.rows{padding:0 0 24px}
+  .formwrap.create{padding:18px 12px 24px}
+  .formwrap.create .fr{margin-bottom:18px}
+  .formwrap.create .types{display:flex}
+  .formwrap.create .types label{flex:1;min-width:0;padding:0 6px;height:40px}
+  .formwrap.create .fr input[type=text]{height:40px}
+  .formwrap.rows .actions{padding:14px 12px 0}
 }

@@ -24,12 +24,17 @@ type Layout struct {
 	Version string
 }
 
-// WorkspaceForm is the state of the create and rename forms.
+// WorkspaceForm is the state of the create and edit forms.
 type WorkspaceForm struct {
-	Name      string
-	Type      string
-	NameError string
-	TypeError string
+	Name            string
+	Type            string
+	Description     string
+	UserRoleContext string
+
+	NameError            string
+	TypeError            string
+	DescriptionError     string
+	UserRoleContextError string
 }
 
 // Form errors, worded for the field they sit under.
@@ -38,7 +43,11 @@ const (
 	ErrorNameTooLong = "80 caractères maximum."
 	ErrorNameInvalid = "Nom invalide."
 	ErrorTypeMissing = "Choisissez un type."
+	ErrorTextTooLong = "2000 caractères maximum."
+	ErrorTextInvalid = "Texte invalide."
 )
+
+const textHint = "Facultatif · 2 000 caractères max."
 
 var typeLabels = map[string]string{"personal": "Personnel", "company": "Entreprise", "client": "Client"}
 
@@ -54,7 +63,6 @@ var iconPaths = map[string]string{
 	"person":  `<circle cx="8" cy="5.4" r="2.6"/><path d="M3 13.5c0-2.6 2.2-4.1 5-4.1s5 1.5 5 4.1"/>`,
 	"company": `<rect x="2.6" y="2.4" width="7" height="11.2" rx="1"/><path d="M9.6 6.4h3.8v7.2H9.6"/><path d="M4.8 5h2.6M4.8 7.6h2.6M4.8 10.2h2.6"/>`,
 	"client":  `<rect x="2" y="4.6" width="12" height="8.6" rx="1.2"/><path d="M5.8 4.6V3h4.4v1.6"/><path d="M2 8.4h12"/>`,
-	"folder":  `<path d="M2 12.4V3.6h4.1l1.3 1.7H14v7.1z"/>`,
 	"edit":    `<path d="M10.6 2.8 13.2 5.4 5.6 13H3v-2.6z"/>`,
 	"logout":  `<path d="M6.4 2.8H3.2v10.4h3.2"/><path d="M10.2 5.2 13 8l-2.8 2.8M13 8H6.6"/>`,
 }
@@ -67,6 +75,14 @@ func (l Layout) currentName() string {
 	}
 
 	return l.Current.Name
+}
+
+func describedBy(field, err string) string {
+	if err == "" {
+		return field + "-hint"
+	}
+
+	return field + "-hint " + field + "-err"
 }
 
 // origin is where leaving a form goes back to.
