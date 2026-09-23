@@ -54,7 +54,7 @@ APP_ENV=development go run ./cmd/web user seed
 - `cmd/web/`: HTTP server and CLI.
 - `internal/store/`: persistence and embedded migrations.
 - `templates/`: templ sources.
-- `static/`: stylesheets.
+- `static/`: stylesheets and the workspace selector script.
 
 Generated `*_templ.go` files are not committed. Regenerate after changing a `.templ` file and before compiling a fresh checkout.
 

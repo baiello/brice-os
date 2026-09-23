@@ -1,0 +1,328 @@
+package templates
+
+import "github.com/baiello/brice-os/internal/store"
+
+templ icon(name string, size int) {
+	<svg width={ size } height={ size } viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		@templ.Raw(iconPaths[name])
+	</svg>
+}
+
+templ shell(l Layout) {
+	<!DOCTYPE html>
+	<html lang="fr">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ l.Title } &middot; Brice OS</title>
+			<link rel="stylesheet" href="/static/shell.css"/>
+			<script src="/static/shell.js" defer></script>
+		</head>
+		<body>
+			<div class="shell">
+				<aside class="sidebar" id="menu" aria-label="Navigation">
+					<div class="brand"><span class="mark" aria-hidden="true">B</span><span class="name">Brice OS</span></div>
+					@scope(l)
+					if l.Current == nil {
+						<nav class="side-scroll" aria-label="Rubriques">
+							<a
+								class={ "nav", templ.KV("on", l.InDirectory) }
+								href="/"
+								if l.InDirectory {
+									aria-current="page"
+								}
+							>
+								<span class="ic">
+									@icon("grid", 16)
+								</span>
+								<span class="lbl">Espaces</span>
+							</a>
+						</nav>
+					}
+					<div class="side-foot">
+						<span class="ava" aria-hidden="true">B</span>
+						<div class="who"><b>Brice</b><span>{ l.Email }</span></div>
+						<form method="post" action="/logout">
+							<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
+							<button type="submit" class="icon-btn" aria-label="Se déconnecter" title="Se déconnecter">
+								@icon("logout", 14)
+							</button>
+						</form>
+					</div>
+				</aside>
+				<a class="scrim" href="#" tabindex="-1" aria-label="Fermer le menu"></a>
+				<main class="main">
+					{ children... }
+				</main>
+			</div>
+		</body>
+	</html>
+}
+
+// scope is the workspace selector: a native disclosure of links, which the
+// script turns into a searchable list.
+templ scope(l Layout) {
+	<div class="scope">
+		<div class="scope-lbl" id="scope-lbl">Espace</div>
+		<details id="scope">
+			<summary class="scope-btn" title={ l.currentName() } aria-describedby="scope-lbl">
+				<span class="ic">
+					@icon(l.currentIcon(), 16)
+				</span>
+				<span class="nm">{ l.currentName() }</span>
+				<span class="chev">
+					@icon("chev", 12)
+				</span>
+			</summary>
+			<div class="scope-pop">
+				<div class="field" hidden>
+					<span class="sic">
+						@icon("search", 13)
+					</span>
+					<input type="text" placeholder="Rechercher un espace…" autocomplete="off" enterkeyhint="go" aria-label="Rechercher un espace" aria-controls="scope-list"/>
+				</div>
+				<ul class="scope-list" id="scope-list" aria-label="Espaces">
+					<li>
+						<a
+							class={ "scope-opt", templ.KV("on", l.Current == nil) }
+							href="/"
+							if l.Current == nil {
+								aria-current="true"
+							}
+						>
+							<span class="ic">
+								@icon("grid", 16)
+							</span>
+							<span class="lbl">Tous les espaces</span>
+						</a>
+					</li>
+					if len(l.Workspaces) > 0 {
+						<li class="scope-sep" role="presentation"></li>
+					}
+					for _, w := range l.Workspaces {
+						<li>
+							<a
+								class={ "scope-opt", templ.KV("on", l.Current != nil && l.Current.ID == w.ID) }
+								href={ templ.SafeURL(workspacePath(w)) }
+								if l.Current != nil && l.Current.ID == w.ID {
+									aria-current="true"
+								}
+							>
+								<span class="ic">
+									@icon(typeIcons[w.Type], 16)
+								</span>
+								<span class="lbl">{ w.Name }</span>
+								<span class="ty">{ typeLabels[w.Type] }</span>
+							</a>
+						</li>
+					}
+				</ul>
+				<p class="scope-none" hidden>Aucun espace ne correspond.</p>
+				<div class="scope-sep"></div>
+				<a class="scope-opt add" href={ templ.SafeURL(l.createPath()) }>
+					<span class="ic">
+						@icon("plus", 16)
+					</span>
+					<span class="lbl">Créer un espace</span>
+				</a>
+			</div>
+		</details>
+	</div>
+}
+
+templ menuBtn() {
+	<a class="menu-btn" href="#menu" aria-label="Ouvrir le menu">
+		@icon("menu", 15)
+	</a>
+}
+
+templ Directory(l Layout) {
+	@shell(l) {
+		<div class="view">
+			<div class="head">
+				@menuBtn()
+				<div class="ht">
+					<h1>Tous les espaces</h1>
+				</div>
+				<a class="btn primary" href="/workspaces/new" aria-label="Nouvel espace">
+					<span class="ic">
+						@icon("plus", 14)
+					</span>
+					<span class="btxt">Nouvel espace</span>
+				</a>
+			</div>
+			<div class="body">
+				if len(l.Workspaces) == 0 {
+					<div class="empty">
+						<div class="eic">
+							@icon("grid", 18)
+						</div>
+						<h2>Aucun espace pour l'instant</h2>
+						<p>Un espace regroupe ce qui concerne une personne, une entreprise ou un client. Commencez par en créer un.</p>
+						<a class="btn primary" href="/workspaces/new">
+							<span class="ic">
+								@icon("plus", 14)
+							</span>
+							Créer un espace
+						</a>
+					</div>
+				} else {
+					<div class="lhead" aria-hidden="true"><span></span><span>Nom</span><span>Type</span><span></span></div>
+					<ul class="list" aria-label="Espaces">
+						for _, w := range l.Workspaces {
+							<li>
+								<a class="srow" href={ templ.SafeURL(workspacePath(w)) }>
+									<span class="ic">
+										@icon(typeIcons[w.Type], 15)
+									</span>
+									<span class="nm">{ w.Name }</span>
+									<span class="ty">{ typeLabels[w.Type] }</span>
+									<span class="go">
+										@icon("right", 13)
+									</span>
+								</a>
+							</li>
+						}
+					</ul>
+				}
+			</div>
+		</div>
+	}
+}
+
+templ WorkspacePage(l Layout, w store.Workspace) {
+	@shell(l) {
+		<div class="view">
+			<div class="head">
+				@menuBtn()
+				<div class="ht">
+					<h1>{ w.Name }</h1>
+					<div class="sub">
+						<span class="pill">
+							<span class="ic">
+								@icon(typeIcons[w.Type], 12)
+							</span>
+							{ typeLabels[w.Type] }
+						</span>
+					</div>
+				</div>
+				<a class="btn" href={ templ.SafeURL(workspacePath(w) + "/rename") } aria-label="Renommer l'espace">
+					<span class="ic">
+						@icon("edit", 14)
+					</span>
+					<span class="btxt">Renommer</span>
+				</a>
+			</div>
+			<div class="body">
+				<div class="empty">
+					<div class="eic">
+						@icon("folder", 18)
+					</div>
+					<h2>Cet espace est vide</h2>
+					<p>Rien n'y est encore rattaché.</p>
+				</div>
+			</div>
+		</div>
+	}
+}
+
+// formPage is the frame of a dedicated form page: the link back to where the
+// form was opened from, the title, and Annuler / submit.
+templ formPage(l Layout, title, action, submit string) {
+	@shell(l) {
+		<form method="post" action={ templ.SafeURL(action) } class="view" novalidate aria-labelledby="form-title">
+			<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
+			<div class="head">
+				@menuBtn()
+				<div class="ht">
+					<a class="back" href={ templ.SafeURL(l.origin()) } aria-label={ "Retour à " + l.currentName() }>
+						<span class="ic">
+							@icon("left", 12)
+						</span>
+						<span class="t">{ l.currentName() }</span>
+					</a>
+					<h1 id="form-title">{ title }</h1>
+				</div>
+			</div>
+			<div class="body">
+				<div class="formwrap">
+					{ children... }
+					<div class="actions">
+						<a class="btn" href={ templ.SafeURL(l.origin()) }>Annuler</a>
+						<button type="submit" class="btn primary">{ submit }</button>
+					</div>
+				</div>
+			</div>
+		</form>
+	}
+}
+
+templ nameField(f WorkspaceForm) {
+	<div class={ "fr", templ.KV("bad", f.NameError != "") }>
+		<label class="l" for="name">Nom</label>
+		<input
+			type="text"
+			id="name"
+			name="name"
+			value={ f.Name }
+			autocomplete="off"
+			required
+			if f.NameError != "" || f.TypeError == "" {
+				autofocus
+			}
+			if f.NameError != "" {
+				aria-invalid="true"
+				aria-describedby="name-err"
+			}
+		/>
+		if f.NameError != "" {
+			<div class="err" id="name-err">{ f.NameError }</div>
+		}
+	</div>
+}
+
+templ CreatePage(l Layout, f WorkspaceForm) {
+	@formPage(l, "Créer un espace", "/workspaces", "Créer") {
+		if l.Current != nil {
+			<input type="hidden" name="from" value={ l.Current.ID }/>
+		}
+		@nameField(f)
+		<fieldset
+			class={ "fr", templ.KV("bad", f.TypeError != "") }
+			if f.TypeError != "" {
+				aria-describedby="type-err"
+			}
+		>
+			<legend>Type</legend>
+			<div class="types">
+				for i, t := range store.WorkspaceTypes {
+					<label>
+						<input
+							type="radio"
+							name="type"
+							value={ t }
+							checked?={ f.Type == t }
+							required
+							if i == 0 && f.TypeError != "" && f.NameError == "" {
+								autofocus
+							}
+						/>
+						<span class="ic">
+							@icon(typeIcons[t], 14)
+						</span>
+						{ typeLabels[t] }
+					</label>
+				}
+			</div>
+			if f.TypeError != "" {
+				<div class="err" id="type-err">{ f.TypeError }</div>
+			}
+		</fieldset>
+	}
+}
+
+templ RenamePage(l Layout, f WorkspaceForm) {
+	@formPage(l, "Renommer l'espace", workspacePath(*l.Current)+"/rename", "Enregistrer") {
+		@nameField(f)
+	}
+}

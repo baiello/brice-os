@@ -4,3 +4,9 @@ import _ "embed"
 
 //go:embed app.css
 var AppCSS []byte
+
+//go:embed shell.css
+var ShellCSS []byte
+
+//go:embed shell.js
+var ShellJS []byte

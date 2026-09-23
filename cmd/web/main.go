@@ -41,13 +41,25 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 
 	app.Use(securityHeaders(cfg))
 
-	app.Get("/", s.home)
 	app.Get("/login", s.showLogin)
 	app.Post("/login", s.submitLogin)
 	app.Post("/logout", s.logout)
 
+	app.Get("/", s.signedIn, s.directory)
+	app.Get("/workspaces/new", s.signedIn, s.newWorkspace)
+	app.Post("/workspaces", s.signedIn, s.createWorkspace)
+	app.Get("/workspaces/:id", s.signedIn, s.showWorkspace)
+	app.Get("/workspaces/:id/rename", s.signedIn, s.editWorkspace)
+	app.Post("/workspaces/:id/rename", s.signedIn, s.renameWorkspace)
+
 	app.Get("/static/app.css", func(c fiber.Ctx) error {
 		return send(c, "text/css; charset=utf-8", static.AppCSS)
+	})
+	app.Get("/static/shell.css", func(c fiber.Ctx) error {
+		return send(c, "text/css; charset=utf-8", static.ShellCSS)
+	})
+	app.Get("/static/shell.js", func(c fiber.Ctx) error {
+		return send(c, "text/javascript; charset=utf-8", static.ShellJS)
 	})
 
 	return app

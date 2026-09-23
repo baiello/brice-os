@@ -192,35 +192,6 @@ func (s *server) logout(c fiber.Ctx) error {
 	return c.Redirect().Status(fiber.StatusSeeOther).To("/login")
 }
 
-// home is the one private page.
-func (s *server) home(c fiber.Ctx) error {
-	private(c)
-
-	email, err := s.session(c)
-	switch {
-	case errors.Is(err, store.ErrNoSession):
-		return c.Redirect().Status(fiber.StatusSeeOther).To("/login")
-	case err != nil:
-		return internalError("checking the session", err)
-	}
-
-	token, err := s.issueCSRFToken(c)
-	if err != nil {
-		return internalError("issuing a CSRF token", err)
-	}
-
-	page := templates.HomeEnglish
-	page.Email = email
-	page.CSRFToken = token
-
-	body, err := templates.RenderHome(c.Context(), page)
-	if err != nil {
-		return internalError("rendering the home page", err)
-	}
-
-	return send(c, fiber.MIMETextHTMLCharsetUTF8, body)
-}
-
 func (s *server) renderLogin(c fiber.Ctx, status int, message string) error {
 	token, err := s.issueCSRFToken(c)
 	if err != nil {
