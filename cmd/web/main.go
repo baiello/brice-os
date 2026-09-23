@@ -61,6 +61,9 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	app.Get("/static/shell.js", func(c fiber.Ctx) error {
 		return send(c, "text/javascript; charset=utf-8", static.ShellJS)
 	})
+	app.Get("/static/favicon.svg", func(c fiber.Ctx) error {
+		return send(c, "image/svg+xml", static.FaviconSVG)
+	})
 
 	return app
 }
@@ -92,6 +95,7 @@ func serve(ctx context.Context, getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	cfg.version = appVersion(getenv)
 
 	db, err := openDatabase(ctx, getenv, serverNeedsDatabase)
 	if err != nil {

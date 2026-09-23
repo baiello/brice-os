@@ -38,6 +38,7 @@ func TestLoginComponentInterpolatesPageData(t *testing.T) {
 		`<label for="email">Identifier</label>`,
 		`<label for="password">Secret</label>`,
 		">Enter</button>",
+		`<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">`,
 	}
 	for _, want := range wants {
 		if !strings.Contains(got, want) {

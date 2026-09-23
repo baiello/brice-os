@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -37,13 +38,41 @@ func signedInBrowser(t *testing.T) (*browser, string) {
 func createWorkspace(t *testing.T, b *browser, name, kind string) string {
 	t.Helper()
 
+	before := directoryLinks(t, b)
 	res, _ := b.submit("/workspaces", url.Values{"name": {name}, "type": {kind}})
-	location := res.Header.Get(fiber.HeaderLocation)
-	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(location, "/workspaces/") {
-		t.Fatalf("creating %q = %d to %q, want 303 to the workspace", name, res.StatusCode, location)
+	if location := res.Header.Get(fiber.HeaderLocation); res.StatusCode != http.StatusSeeOther || location != "/" {
+		t.Fatalf("creating %q = %d to %q, want 303 to /", name, res.StatusCode, location)
 	}
 
-	return location
+	var added []string
+	for link := range directoryLinks(t, b) {
+		if !before[link] {
+			added = append(added, link)
+		}
+	}
+	if len(added) != 1 {
+		t.Fatalf("creating %q added %d directory links, want 1", name, len(added))
+	}
+
+	return added[0]
+}
+
+var directoryLink = regexp.MustCompile(`class="srow" href="(/workspaces/[0-9a-f-]{36})"`)
+
+// directoryLinks lists the workspace paths the directory links to.
+func directoryLinks(t *testing.T, b *browser) map[string]bool {
+	t.Helper()
+
+	res, body := b.get("/")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", res.StatusCode)
+	}
+	links := map[string]bool{}
+	for _, m := range directoryLink.FindAllStringSubmatch(body, -1) {
+		links[m[1]] = true
+	}
+
+	return links
 }
 
 func assertContains(t *testing.T, page, body string, wants ...string) {
@@ -75,7 +104,7 @@ func TestWorkspacePagesRequireASession(t *testing.T) {
 		if res.StatusCode != http.StatusSeeOther || res.Header.Get(fiber.HeaderLocation) != "/login" {
 			t.Errorf("GET %s signed out = %d to %q, want 303 to /login", path, res.StatusCode, res.Header.Get(fiber.HeaderLocation))
 		}
-		assertOmits(t, path, body, "Tous les espaces")
+		assertOmits(t, path, body, ">Espaces</span>")
 	}
 
 	// A visitor holding a CSRF token but no session still gets nowhere.
@@ -130,9 +159,10 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatalf("GET / = %d, want 200", res.StatusCode)
 	}
 	assertContains(t, "the empty directory", body,
-		`<html lang="fr">`, "<title>Tous les espaces &middot; Brice OS</title>", "Aucun espace pour l'instant",
-		`href="/workspaces/new"`, "Nouvel espace", ">Espaces</span>", testEmail, `action="/logout"`)
-	assertOmits(t, "the directory", body, "Démo", "<dialog", "Personnel")
+		`<html lang="fr">`, "<title>Espaces &middot; Brice OS</title>", "<h1>Espaces</h1>", "Aucun espace pour l'instant",
+		`href="/workspaces/new"`, "Nouvel espace", ">Espaces</span>", testEmail, `action="/logout"`,
+		`href="/static/favicon.svg"`, `class="nav on" href="/" aria-current="page"`)
+	assertOmits(t, "the directory", body, "Démo", "<dialog", "Personnel", `class="mark"`, `class="brand"`, `id="scope"`, "Tous les espaces")
 
 	res, body = b.get("/workspaces/new")
 	if res.StatusCode != http.StatusOK {
@@ -143,6 +173,9 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		"Créer un espace", `name="name"`,
 		`value="personal"`, `value="company"`, `value="client"`, ">Créer</button>", `href="/">Annuler</a>`, ">Espaces</span>")
 	assertOmits(t, "the creation page", body, "checked", "Créer et ouvrir", "<dialog", `maxlength="80"`)
+	if strings.Index(body, `name="type"`) > strings.Index(body, `name="name"`) {
+		t.Fatal("the creation page asks for the name before the type")
+	}
 
 	kocoa := createWorkspace(t, b, "  Kocoa  ", "company")
 	valeur := createWorkspace(t, b, "VALEUR & CONFORMITÉ", "client")
@@ -156,8 +189,8 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	}
 	assertContains(t, "the workspace", body,
 		">VALEUR &amp; CONFORMITÉ</h1>", "Client", `href="`+valeur+`/rename"`, "Renommer", "Cet espace est vide",
-		`href="`+kocoa+`"`, `href="/"`, `href="/workspaces/new?from=`+strings.TrimPrefix(valeur, "/workspaces/")+`"`)
-	assertOmits(t, "the workspace", body, ">Espaces</span>", "Tous les espaces</a> /")
+		`class="nav" href="/"`, ">Espaces</span>")
+	assertOmits(t, "the workspace", body, `href="`+kocoa+`"`, `aria-current`, `id="scope"`)
 
 	res, body = b.get("/")
 	if res.StatusCode != http.StatusOK {
@@ -171,7 +204,8 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	}
 	assertContains(t, "the rename page", body,
 		`<form method="post" action="`+kocoa+`/rename"`, `value="Kocoa"`, ">Enregistrer</button>", `href="`+kocoa+`">Annuler</a>`)
-	assertOmits(t, "the rename page", body, ">Espaces</span>", `name="type"`, `maxlength="80"`)
+	assertContains(t, "the rename page", body, ">Espaces</span>")
+	assertOmits(t, "the rename page", body, `name="type"`, `maxlength="80"`)
 
 	res, _ = b.submit(kocoa+"/rename", url.Values{"name": {" Kocoa SAS "}})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get(fiber.HeaderLocation) != kocoa {
@@ -188,8 +222,7 @@ func TestCreatingFromAWorkspaceReturnsToIt(t *testing.T) {
 
 	_, body := b.get("/workspaces/new?from=" + from)
 	assertContains(t, "the creation page opened from a workspace", body,
-		`href="`+kocoa+`">Annuler</a>`, `name="from" value="`+from+`"`)
-	assertOmits(t, "the creation page opened from a workspace", body, ">Espaces</span>")
+		`href="`+kocoa+`">Annuler</a>`, `name="from" value="`+from+`"`, `aria-label="Retour à Kocoa"`, ">Espaces</span>")
 
 	res, body := b.submit("/workspaces", url.Values{"name": {""}, "type": {"client"}, "from": {from}})
 	if res.StatusCode != http.StatusUnprocessableEntity {
@@ -199,7 +232,7 @@ func TestCreatingFromAWorkspaceReturnsToIt(t *testing.T) {
 
 	for _, bogus := range []string{"nope", unknownID, `"><script>`} {
 		_, body = b.get("/workspaces/new?from=" + url.QueryEscape(bogus))
-		assertContains(t, "the creation page with an unknown origin", body, `href="/">Annuler</a>`, ">Espaces</span>")
+		assertContains(t, "the creation page with an unknown origin", body, `href="/">Annuler</a>`, `aria-label="Retour à Espaces"`)
 		assertOmits(t, "the creation page with an unknown origin", body, `name="from"`, "<script>")
 	}
 }
@@ -262,10 +295,9 @@ func TestWorkspaceNamesAreEscapedEverywhere(t *testing.T) {
 
 	const attack = `<script>alert("x")</script>&'`
 	path := createWorkspace(t, b, attack, "personal")
-	other := createWorkspace(t, b, "Kocoa", "company")
 
 	const escaped = "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;&amp;&#39;"
-	for _, page := range []string{"/", path, path + "/rename", other, "/workspaces/new?from=" + strings.TrimPrefix(path, "/workspaces/")} {
+	for _, page := range []string{"/", path, path + "/rename", "/workspaces/new?from=" + strings.TrimPrefix(path, "/workspaces/")} {
 		_, body := b.get(page)
 		assertOmits(t, page, body, "<script>", `alert("x")`)
 		assertContains(t, page, body, escaped)
@@ -276,8 +308,9 @@ func TestTheShellAssetsAreServed(t *testing.T) {
 	app := newApp(nil, prodConfig)
 
 	for path, contentType := range map[string]string{
-		"/static/shell.css": "text/css",
-		"/static/shell.js":  "text/javascript",
+		"/static/shell.css":   "text/css",
+		"/static/shell.js":    "text/javascript",
+		"/static/favicon.svg": "image/svg+xml",
 	} {
 		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, testOrigin+path, nil)
 		res, err := app.Test(req)

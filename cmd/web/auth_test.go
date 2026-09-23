@@ -667,7 +667,7 @@ func TestADatabaseFailureIsNotAnOpenDoor(t *testing.T) {
 	if res.StatusCode != http.StatusInternalServerError {
 		t.Errorf("GET / with the database gone = %d, want 500 rather than a guess", res.StatusCode)
 	}
-	if strings.Contains(body, "Tous les espaces") {
+	if strings.Contains(body, ">Espaces</span>") {
 		t.Error("the private page rendered while the session could not be checked")
 	}
 

@@ -10,3 +10,6 @@ var ShellCSS []byte
 
 //go:embed shell.js
 var ShellJS []byte
+
+//go:embed favicon.svg
+var FaviconSVG []byte
