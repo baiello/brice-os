@@ -70,18 +70,25 @@ func (s *server) newWorkspace(c fiber.Ctx) error {
 }
 
 func (s *server) createWorkspace(c fiber.Ctx) error {
-	form := templates.WorkspaceForm{Name: c.FormValue("name"), Type: c.FormValue("type")}
+	form := templates.WorkspaceForm{
+		Name: c.FormValue("name"), Type: c.FormValue("type"),
+		Description: c.FormValue("description"), UserRoleContext: c.FormValue("user_role_context"),
+	}
 
-	name, nameErr := store.NormalizeWorkspaceName(form.Name)
-	form.NameError = nameError(form.Name, nameErr)
+	_, err := store.NormalizeWorkspaceName(form.Name)
+	form.NameError = nameError(form.Name, err)
 	if !slices.Contains(store.WorkspaceTypes, form.Type) {
 		form.Type, form.TypeError = "", templates.ErrorTypeMissing
 	}
-	if form.NameError != "" || form.TypeError != "" {
+	_, err = store.NormalizeWorkspaceText(form.Description)
+	form.DescriptionError = textError(err)
+	_, err = store.NormalizeWorkspaceText(form.UserRoleContext)
+	form.UserRoleContextError = textError(err)
+	if form.NameError != "" || form.TypeError != "" || form.DescriptionError != "" || form.UserRoleContextError != "" {
 		return s.renderCreate(c, fiber.StatusUnprocessableEntity, c.FormValue("from"), form)
 	}
 
-	if _, err := s.db.CreateWorkspace(c.Context(), name, form.Type); err != nil {
+	if _, err := s.db.CreateWorkspace(c.Context(), form.Name, form.Type, form.Description, form.UserRoleContext); err != nil {
 		return internalError("creating a workspace", err)
 	}
 
@@ -94,29 +101,39 @@ func (s *server) editWorkspace(c fiber.Ctx) error {
 		return err
 	}
 
-	return s.renderRename(c, fiber.StatusOK, w, templates.WorkspaceForm{Name: w.Name})
+	return s.renderEdit(c, fiber.StatusOK, w, templates.WorkspaceForm{
+		Name: w.Name, Description: w.Description, UserRoleContext: w.UserRoleContext,
+	})
 }
 
-func (s *server) renameWorkspace(c fiber.Ctx) error {
-	form := templates.WorkspaceForm{Name: c.FormValue("name")}
-
-	w, err := s.db.RenameWorkspace(c.Context(), c.Params("id"), form.Name)
+func (s *server) updateWorkspace(c fiber.Ctx) error {
+	current, err := s.db.Workspace(c.Context(), c.Params("id"))
 	switch {
 	case errors.Is(err, store.ErrWorkspaceNotFound):
 		return fiber.ErrNotFound
-	case errors.Is(err, store.ErrWorkspaceName):
-		current, err := s.db.Workspace(c.Context(), c.Params("id"))
-		switch {
-		case errors.Is(err, store.ErrWorkspaceNotFound):
-			return fiber.ErrNotFound
-		case err != nil:
-			return internalError("reading a workspace", err)
-		}
-		form.NameError = nameError(form.Name, store.ErrWorkspaceName)
-
-		return s.renderRename(c, fiber.StatusUnprocessableEntity, &current, form)
 	case err != nil:
-		return internalError("renaming a workspace", err)
+		return internalError("reading a workspace", err)
+	}
+
+	form := templates.WorkspaceForm{
+		Name: c.FormValue("name"), Description: c.FormValue("description"), UserRoleContext: c.FormValue("user_role_context"),
+	}
+	_, err = store.NormalizeWorkspaceName(form.Name)
+	form.NameError = nameError(form.Name, err)
+	_, err = store.NormalizeWorkspaceText(form.Description)
+	form.DescriptionError = textError(err)
+	_, err = store.NormalizeWorkspaceText(form.UserRoleContext)
+	form.UserRoleContextError = textError(err)
+	if form.NameError != "" || form.DescriptionError != "" || form.UserRoleContextError != "" {
+		return s.renderEdit(c, fiber.StatusUnprocessableEntity, &current, form)
+	}
+
+	w, err := s.db.UpdateWorkspace(c.Context(), current.ID, form.Name, form.Description, form.UserRoleContext)
+	switch {
+	case errors.Is(err, store.ErrWorkspaceNotFound):
+		return fiber.ErrNotFound
+	case err != nil:
+		return internalError("updating a workspace", err)
 	}
 
 	return c.Redirect().Status(fiber.StatusSeeOther).To("/workspaces/" + w.ID)
@@ -133,6 +150,17 @@ func nameError(raw string, err error) string {
 	}
 
 	return templates.ErrorNameInvalid
+}
+
+func textError(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, store.ErrWorkspaceTextTooLong):
+		return templates.ErrorTextTooLong
+	}
+
+	return templates.ErrorTextInvalid
 }
 
 // workspace loads the workspace a URL names, or answers for the caller with
@@ -167,13 +195,13 @@ func (s *server) renderCreate(c fiber.Ctx, status int, from string, form templat
 	return s.render(c, status, templates.CreatePage(l, form))
 }
 
-func (s *server) renderRename(c fiber.Ctx, status int, w *store.Workspace, form templates.WorkspaceForm) error {
-	l, err := s.layout(c, "Renommer l'espace", w)
+func (s *server) renderEdit(c fiber.Ctx, status int, w *store.Workspace, form templates.WorkspaceForm) error {
+	l, err := s.layout(c, "Modifier l’espace", w)
 	if err != nil {
 		return err
 	}
 
-	return s.render(c, status, templates.RenamePage(l, form))
+	return s.render(c, status, templates.EditPage(l, form))
 }
 
 func (s *server) layout(c fiber.Ctx, title string, current *store.Workspace) (templates.Layout, error) {

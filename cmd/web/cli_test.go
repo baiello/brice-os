@@ -416,11 +416,19 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 		t.Fatalf("db migrate up: %v", err)
 	}
 
-	// One step is one migration: the workspaces go first, then the
-	// authentication tables, and the account table only on the step after.
+	// One step is one migration: the workspace context goes first, then the
+	// workspaces, then the authentication tables, and the account table only
+	// on the step after.
 	c := newCLI(dsn, "")
 	if err := run(ctx, c.cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
 		t.Fatalf("db migrate down --confirm-destructive: %v", err)
+	}
+	if !hasTable(t, dsn, "workspace") {
+		t.Error("the rollback went past the workspace context")
+	}
+
+	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
+		t.Fatalf("the second db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "workspace") {
 		t.Error("the workspace table survived the confirmed rollback")
@@ -430,7 +438,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
-		t.Fatalf("the second db migrate down: %v", err)
+		t.Fatalf("the third db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "session") {
 		t.Error("the session table survived the confirmed rollback")
@@ -440,7 +448,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
-		t.Fatalf("the third db migrate down: %v", err)
+		t.Fatalf("the fourth db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "account") {
 		t.Error("the account table survived its own rollback")

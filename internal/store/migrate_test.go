@@ -17,7 +17,7 @@ import (
 
 // allVersions is spelled out rather than counted from the embedded files: a
 // migration that is added, or lost, has to be a deliberate edit here.
-var allVersions = []int64{1, 2, 3}
+var allVersions = []int64{1, 2, 3, 4}
 
 func TestMigrateUpCreatesTheAccountTable(t *testing.T) {
 	db := migratedDB(t)

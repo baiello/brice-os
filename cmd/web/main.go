@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/valyala/fasthttp"
 
 	"github.com/baiello/brice-os/internal/store"
 	"github.com/baiello/brice-os/static"
@@ -36,6 +38,7 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 		// origin comes from the request itself, or from APP_ORIGIN.
 		TrustProxy: false,
 	})
+	app.Server().HeaderReceived = requestLimits
 
 	s := newServer(db, cfg)
 
@@ -49,8 +52,8 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	app.Get("/workspaces/new", s.signedIn, s.newWorkspace)
 	app.Post("/workspaces", s.signedIn, s.createWorkspace)
 	app.Get("/workspaces/:id", s.signedIn, s.showWorkspace)
-	app.Get("/workspaces/:id/rename", s.signedIn, s.editWorkspace)
-	app.Post("/workspaces/:id/rename", s.signedIn, s.renameWorkspace)
+	app.Get("/workspaces/:id/edit", s.signedIn, s.editWorkspace)
+	app.Post("/workspaces/:id/edit", s.signedIn, s.updateWorkspace)
 
 	app.Get("/static/app.css", func(c fiber.Ctx) error {
 		return send(c, "text/css; charset=utf-8", static.AppCSS)
@@ -66,6 +69,20 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	})
 
 	return app
+}
+
+// maxWorkspaceBodyBytes fits a name and two texts of 2000 emojis, URL-encoded.
+const maxWorkspaceBodyBytes = 64 << 10
+
+var workspaceFormTarget = regexp.MustCompile(`^/workspaces(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/edit)?$`)
+
+// requestLimits lets only a workspace create or edit post exceed maxBodyBytes; it authorizes nothing.
+func requestLimits(h *fasthttp.RequestHeader) fasthttp.RequestConfig {
+	if h.IsPost() && workspaceFormTarget.Match(h.RequestURI()) {
+		return fasthttp.RequestConfig{MaxRequestBodySize: maxWorkspaceBodyBytes}
+	}
+
+	return fasthttp.RequestConfig{MaxRequestBodySize: maxBodyBytes}
 }
 
 // securityHeaders applies to every response, including the stylesheet. HSTS is
