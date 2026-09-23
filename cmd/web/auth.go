@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -41,10 +42,20 @@ type config struct {
 
 	// version is shown in the sidebar footer.
 	version string
+
+	// trustedProxies are the peers whose forwarded headers name the client
+	// for the sign-in throttle, and for nothing else. Empty trusts none.
+	trustedProxies trustedProxies
 }
 
 func newConfig(getenv func(string) string) (config, error) {
 	cfg := config{devInsecure: getenv("AUTH_DEV_INSECURE") == "true"}
+
+	proxies, err := parseTrustedProxies(getenv("TRUSTED_PROXIES"))
+	if err != nil {
+		return config{}, err
+	}
+	cfg.trustedProxies = proxies
 
 	origin := strings.TrimSuffix(strings.TrimSpace(getenv("APP_ORIGIN")), "/")
 	if origin == "" {
@@ -110,12 +121,13 @@ func csrfCookieName(c config) string {
 }
 
 type server struct {
-	db  *store.DB
-	cfg config
+	db       *store.DB
+	cfg      config
+	fallback *fallbackWarning
 }
 
 func newServer(db *store.DB, cfg config) *server {
-	return &server{db: db, cfg: cfg}
+	return &server{db: db, cfg: cfg, fallback: &fallbackWarning{}}
 }
 
 // showLogin serves the form, or sends a visitor who already has a session home.
@@ -133,7 +145,8 @@ func (s *server) showLogin(c fiber.Ctx) error {
 }
 
 // submitLogin is the only place a password is read. The order is deliberate:
-// same-origin first, then the global bucket, and only then any hashing.
+// same-origin first, then the source and global buckets, and only then any
+// hashing.
 func (s *server) submitLogin(c fiber.Ctx) error {
 	private(c)
 
@@ -141,12 +154,17 @@ func (s *server) submitLogin(c fiber.Ctx) error {
 		return fiber.ErrForbidden
 	}
 
-	allowed, retryAfter, err := s.db.AllowLoginAttempt(c.Context())
+	source, ok := s.loginSource(c)
+	if !ok {
+		return fiber.ErrBadRequest
+	}
+
+	allowed, retryAfter, err := s.db.AllowLoginAttempt(c.Context(), source)
 	if err != nil {
 		return internalError("reading the sign-in throttle", err)
 	}
 	if !allowed {
-		c.Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+		c.Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(retryAfter.Seconds())))))
 
 		return s.renderLogin(c, fiber.StatusTooManyRequests, templates.ErrorThrottled)
 	}
@@ -175,6 +193,39 @@ func (s *server) submitLogin(c fiber.Ctx) error {
 	}
 
 	return c.Redirect().Status(fiber.StatusSeeOther).To("/")
+}
+
+// loginSource is the key the sign-in throttle counts against: the socket peer,
+// or the client a trusted proxy forwarded for. See clientAddr.
+func (s *server) loginSource(c fiber.Ctx) (netip.Prefix, bool) {
+	peer, ok := peerAddr(c.RequestCtx().RemoteIP())
+	if !ok {
+		return netip.Prefix{}, false
+	}
+
+	// PeekAll returns a scratch slice the next Peek overwrites, so it is
+	// consumed before any other header is read.
+	addr, fallback := clientAddr(peer, c.Request().Header.PeekAll(fiber.HeaderXForwardedFor), s.cfg.trustedProxies)
+	if fallback {
+		if n, ok := s.fallback.note(time.Now()); ok {
+			log.Printf("untrusted peer, or absent or unparseable X-Forwarded-For; falling back to socket identity (%d since the last warning, latest from %s)", n, peer)
+		}
+	}
+
+	return sourcePrefix(addr), true
+}
+
+// sourcePrefix groups an IPv6 client by its /64, which one host usually holds
+// whole; IPv4-mapped addresses count as the IPv4 address.
+func sourcePrefix(addr netip.Addr) netip.Prefix {
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return netip.PrefixFrom(addr, 32)
+	}
+
+	prefix, _ := addr.Prefix(64)
+
+	return prefix
 }
 
 // logout revokes the session before it clears the cookie, so a failure leaves

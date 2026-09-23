@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
@@ -34,9 +35,15 @@ func send(c fiber.Ctx, contentType string, body []byte) error {
 func newApp(db *store.DB, cfg config) *fiber.App {
 	app := fiber.New(fiber.Config{
 		BodyLimit: maxBodyBytes,
-		// Forwarded headers are never read, here or anywhere: the expected
-		// origin comes from the request itself, or from APP_ORIGIN.
+		// Fiber never reads forwarded headers: the expected origin comes from
+		// the request itself, or from APP_ORIGIN. Only the sign-in throttle's
+		// identity may, from TRUSTED_PROXIES.
 		TrustProxy: false,
+		// A client that trickles its request, or idles on a kept-alive
+		// connection, is cut off rather than holding the connection.
+		ReadTimeout:  readTimeout,
+		WriteTimeout: writeTimeout,
+		IdleTimeout:  idleTimeout,
 	})
 	app.Server().HeaderReceived = requestLimits
 
@@ -71,12 +78,19 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	return app
 }
 
+const (
+	readTimeout  = 10 * time.Second
+	writeTimeout = 15 * time.Second
+	idleTimeout  = 60 * time.Second
+)
+
 // maxWorkspaceBodyBytes fits a name and two texts of 2000 emojis, URL-encoded.
 const maxWorkspaceBodyBytes = 64 << 10
 
 var workspaceFormTarget = regexp.MustCompile(`^/workspaces(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/edit)?$`)
 
 // requestLimits lets only a workspace create or edit post exceed maxBodyBytes; it authorizes nothing.
+// Its zero timeouts keep the server's.
 func requestLimits(h *fasthttp.RequestHeader) fasthttp.RequestConfig {
 	if h.IsPost() && workspaceFormTarget.Match(h.RequestURI()) {
 		return fasthttp.RequestConfig{MaxRequestBodySize: maxWorkspaceBodyBytes}

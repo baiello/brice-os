@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -645,8 +646,8 @@ func TestTheThrottleHoldsAcrossConcurrentAttempts(t *testing.T) {
 	}
 	wait.Wait()
 
-	if unauthzed > store.LoginBurst {
-		t.Errorf("%d of %d concurrent guesses were hashed, want at most the burst of %d", unauthzed, attempts, store.LoginBurst)
+	if unauthzed > store.LoginSourceBurst {
+		t.Errorf("%d of %d concurrent guesses were hashed, want at most the burst of %d", unauthzed, attempts, store.LoginSourceBurst)
 	}
 	if refused != attempts-unauthzed {
 		t.Errorf("%d refused and %d hashed, want them to add up to %d", refused, unauthzed, attempts)
@@ -760,7 +761,7 @@ func TestConfigReadsTheEnvironment(t *testing.T) {
 			if err != nil {
 				t.Fatalf("newConfig(%v): %v", tt.env, err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("newConfig(%v) = %+v, want %+v", tt.env, got, tt.want)
 			}
 		})

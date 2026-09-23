@@ -4,6 +4,10 @@
     "APP_ENV": {
       "description": "Marks review apps as non-production so `web user seed` may run",
       "value": "review"
+    },
+    "TRUSTED_PROXIES": {
+      "description": "Trusts each request's socket peer, a Scalingo router, to name the client in X-Forwarded-For for the sign-in throttle",
+      "value": "REMOTE_ADDR"
     }
   },
   "addons": [

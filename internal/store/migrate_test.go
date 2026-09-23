@@ -17,7 +17,7 @@ import (
 
 // allVersions is spelled out rather than counted from the embedded files: a
 // migration that is added, or lost, has to be a deliberate edit here.
-var allVersions = []int64{1, 2, 3, 4}
+var allVersions = []int64{1, 2, 3, 4, 5}
 
 func TestMigrateUpCreatesTheAccountTable(t *testing.T) {
 	db := migratedDB(t)
@@ -84,7 +84,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 			t.Fatalf("MigrateDown: %v", err)
 		}
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle"} {
 		if tableExists(t, db, table) {
 			t.Errorf("the %s table survived the rollback", table)
 		}
@@ -96,7 +96,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 	if err := db.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp after the rollback: %v", err)
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle"} {
 		if !tableExists(t, db, table) {
 			t.Errorf("the %s table was not re-created", table)
 		}
@@ -145,6 +145,53 @@ func TestMigrateAuthIsAdditiveAndPreservesTheAccount(t *testing.T) {
 		t.Fatal("rolling back the authentication schema dropped the account table")
 	}
 	assertAccountIntact(t, db)
+}
+
+func TestMigrateSourceThrottleKeepsTheDataAndTheGlobalBalance(t *testing.T) {
+	db := openTestDB(t, testDSN(t))
+	ctx := context.Background()
+
+	release := embeddedUpTo(t, "0001_account.sql", "0002_auth.sql", "0003_workspace.sql", "0004_workspace_context.sql")
+	if err := db.migrateUp(ctx, release); err != nil {
+		t.Fatalf("migrating the previous release: %v", err)
+	}
+	seedAccount(t, db)
+	if _, _, err := db.ReplaceSession(ctx, accountID, ""); err != nil {
+		t.Fatalf("ReplaceSession: %v", err)
+	}
+	if _, err := db.CreateWorkspace(ctx, "Kocoa", "company", "A description", ""); err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	execSQL(t, db, "UPDATE login_throttle SET tokens = 2")
+
+	if err := db.MigrateUp(ctx); err != nil {
+		t.Fatalf("MigrateUp: %v", err)
+	}
+	if got := globalTokens(t, db); got != 2 {
+		t.Errorf("global tokens = %v after the upgrade, want the balance of 2 kept", got)
+	}
+	execSQL(t, db, "UPDATE login_throttle SET tokens = 9")
+	spend(t, db, sourceA, 1)
+
+	if err := db.MigrateDown(ctx); err != nil {
+		t.Fatalf("MigrateDown: %v", err)
+	}
+	if got, want := appliedVersions(t, db), []int64{1, 2, 3, 4}; !slices.Equal(got, want) {
+		t.Errorf("applied versions after the rollback = %v, want %v", got, want)
+	}
+	if tableExists(t, db, "login_source_throttle") {
+		t.Error("the source table survived its rollback")
+	}
+	if got := globalTokens(t, db); got != 5 {
+		t.Errorf("global tokens = %v after the rollback, want the previous burst of 5", got)
+	}
+	assertAccountIntact(t, db)
+	if got := sessionCount(t, db); got != 1 {
+		t.Errorf("%d sessions after the rollback, want 1", got)
+	}
+	if workspaces, err := db.ListWorkspaces(ctx); err != nil || len(workspaces) != 1 || workspaces[0].Description != "A description" {
+		t.Errorf("workspaces after the rollback = %+v, %v, want the one created", workspaces, err)
+	}
 }
 
 // seedAccount writes the account row straight in, with a real cost-12 hash.

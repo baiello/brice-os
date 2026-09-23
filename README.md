@@ -36,6 +36,7 @@ There is one account, created from the CLI; no public registration. The command 
 | `APP_ORIGIN` | Optional canonical HTTPS origin, e.g. `https://brice.example`. |
 | `AUTH_DEV_INSECURE` | `true` allows local HTTP and binds to `127.0.0.1`. Never enable in production. |
 | `TEST_DATABASE_URL` | Disposable PostgreSQL database for integration tests. |
+| `TRUSTED_PROXIES` | Comma-separated CIDRs, IPs or `REMOTE_ADDR` naming the proxies in front of the app, whose `X-Forwarded-For` names the client for the sign-in throttle. Unset trusts none. See below. |
 | `APP_ENV` | `development`, `test` or `review` allows `user seed`. Leave unset in production. |
 | `TEST_EMAIL`, `TEST_PASSWORD` | Test account read only by `user seed`. Dedicated throwaway values, never reused elsewhere. |
 
@@ -97,6 +98,24 @@ On the production application:
 
 Scalingo runs `bin/go-pre-compile` to generate templates and the `postdeploy` hook to apply migrations. The release tag is embedded as `APP_VERSION`. `APP_ENV` stays unset in production, so `user seed` refuses there.
 
+Sign-in attempts spend from a quota per source (5, then one every 12 s) and from a global one shared by every container (10, then one every 2 s), before any password is hashed. Behind a proxy the socket peer is the proxy, so every visitor would share one quota. `TRUSTED_PROXIES` fixes that:
+
+- Unset or empty: no forwarded header is ever read; the quota is the socket peer's.
+- When the socket peer is inside `TRUSTED_PROXIES`, `X-Forwarded-For` is walked from the right, skipping hops inside `TRUSTED_PROXIES`; the first hop outside is the client. Hops to its left were written by the client and are never read. If every hop is trusted, the leftmost is used.
+- If `X-Forwarded-For` is absent, or a hop reached by that walk is not a bare IP (a port and IPv6 brackets are accepted), the socket peer is used and a warning is logged at most once a minute. `X-Real-IP` and every other header are never read.
+- When the socket peer is not inside `TRUSTED_PROXIES`, forwarded headers are ignored, so a client reaching the app directly cannot pick its quota, and the same warning is logged.
+- IPv4 clients are counted by address, IPv6 clients by /64.
+
+A bare IP means a /32 or /128. The exact entry `REMOTE_ADDR` trusts, for each request, that request's socket peer as a single /32 or /128 address, never its /64 and never another request's peer; other hops are trusted only if listed. An entry that is not a CIDR, an IP or exactly `REMOTE_ADDR`, or has host bits set, stops the server at startup.
+
+**Listing a range asserts that every connection from it is a proxy that appends the address it received the request from to `X-Forwarded-For`, and that no genuine client connects from it.** Anyone who can connect from a listed address can pick their own quota, and a client whose own address is listed is skipped in favour of whatever it forged to its left. Never list every private range or every address, and never an address merely observed as the socket peer: list only addresses the provider documents as its ingress, once verified that nothing else can connect from them and that every route to the app crosses that ingress. Without that, leave it unset and keep the socket identity. Examples:
+
+- Scalingo: `TRUSTED_PROXIES=REMOTE_ADDR`, as [Scalingo](https://doc.scalingo.com/languages/php/symfony) recommends for Symfony, whose [`REMOTE_ADDR`](https://symfony.com/doc/current/deployment/proxies.html) this mirrors. It is safe only while the app is reachable solely through Scalingo's routers: `REMOTE_ADDR` trusts whoever holds the socket, so it asserts that every connection is a proxy and does not by itself make a direct client's `X-Forwarded-For` trustworthy. List any further proxy's range explicitly beside it.
+- A single nginx in front: its address, e.g. `TRUSTED_PROXIES=192.0.2.10`, with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- Exposed directly: leave it unset.
+
+It decides the sign-in throttle's identity and nothing else: the origin check, CSRF, cookies, sessions and body limits never read forwarded headers.
+
 Create the account once in a Scalingo shell:
 
 ```sh
@@ -108,7 +127,7 @@ web user create --email brice@example.com
 
 Use the separate parent application `brice-os-review`, with no production secrets or database. Enable creation after CI passes, exclude forks and enable automatic destruction.
 
-`scalingo.json` provisions PostgreSQL when a review app is created, sets `APP_ENV=review`, and its `first-deploy` script replaces `postdeploy` on the first deployment to run `web db migrate up && web user seed`. Later deployments only migrate. Existing apps do not acquire new addons or rerun `first-deploy` on redeployment: add the addon manually or recreate the review app.
+`scalingo.json` provisions PostgreSQL when a review app is created, sets `APP_ENV=review` and `TRUSTED_PROXIES=REMOTE_ADDR`, and its `first-deploy` script replaces `postdeploy` on the first deployment to run `web db migrate up && web user seed`. Later deployments only migrate. Existing apps do not acquire new addons or rerun `first-deploy` on redeployment: add the addon manually or recreate the review app. Likewise set `TRUSTED_PROXIES` yourself on review apps created before the manifest set it.
 
 Set `TEST_EMAIL` and `TEST_PASSWORD` on `brice-os-review` yourself; the manifest holds no credentials. Parent collaborators can read them, and any pull request's code runs with them in its environment, so they must never be a real password. Review apps copy the parent's variables at creation and never sync: to rotate, change them on the parent and recreate the open review apps, since an existing account is never replaced.
 

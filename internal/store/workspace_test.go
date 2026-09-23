@@ -393,8 +393,8 @@ func TestMigrateWorkspaceContextIsAdditive(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := db.MigrateUp(ctx); err != nil {
-			t.Fatalf("MigrateUp: %v", err)
+		if err := db.migrateUp(ctx, embeddedUpTo(t, "0001_account.sql", "0002_auth.sql", "0003_workspace.sql", "0004_workspace_context.sql")); err != nil {
+			t.Fatalf("migrating the workspace context: %v", err)
 		}
 	}
 	for i, want := range []Workspace{{ID: ids[0], Name: "Kocoa", Type: "company"}, {ID: ids[1], Name: "Perso", Type: "personal"}} {

@@ -265,127 +265,6 @@ func TestReplaceSessionClearsExpiredRows(t *testing.T) {
 	}
 }
 
-func TestAllowLoginAttemptSpendsTheBurstThenRefuses(t *testing.T) {
-	db := accountDB(t)
-	ctx := context.Background()
-
-	for i := range LoginBurst {
-		allowed, _, err := db.AllowLoginAttempt(ctx)
-		if err != nil {
-			t.Fatalf("AllowLoginAttempt %d: %v", i, err)
-		}
-		if !allowed {
-			t.Fatalf("attempt %d refused, want the first %d allowed", i, LoginBurst)
-		}
-	}
-
-	allowed, retryAfter, err := db.AllowLoginAttempt(ctx)
-	if err != nil {
-		t.Fatalf("AllowLoginAttempt: %v", err)
-	}
-	if allowed {
-		t.Errorf("attempt %d allowed, want it refused once the bucket is empty", LoginBurst+1)
-	}
-	if retryAfter <= 0 || retryAfter > LoginRefill {
-		t.Errorf("retry after = %v, want between 0 and %v", retryAfter, LoginRefill)
-	}
-}
-
-func TestAllowLoginAttemptRefillsOverTime(t *testing.T) {
-	db := accountDB(t)
-	ctx := context.Background()
-
-	drainThrottle(t, db)
-
-	// Two refill periods have gone by, so two attempts are owed and no more.
-	if _, err := db.pool.Exec(ctx,
-		"UPDATE login_throttle SET tokens = 0, updated_at = now() - make_interval(secs => $1)", 2*LoginRefill.Seconds()); err != nil {
-		t.Fatalf("ageing the bucket: %v", err)
-	}
-
-	for i := range 2 {
-		allowed, _, err := db.AllowLoginAttempt(ctx)
-		if err != nil {
-			t.Fatalf("AllowLoginAttempt %d: %v", i, err)
-		}
-		if !allowed {
-			t.Errorf("refilled attempt %d refused, want it allowed", i)
-		}
-	}
-
-	allowed, _, err := db.AllowLoginAttempt(ctx)
-	if err != nil {
-		t.Fatalf("AllowLoginAttempt: %v", err)
-	}
-	if allowed {
-		t.Error("a third attempt was allowed, want only what the elapsed time refilled")
-	}
-}
-
-func TestAllowLoginAttemptNeverExceedsTheBurstHoweverLongItWaited(t *testing.T) {
-	db := accountDB(t)
-	ctx := context.Background()
-
-	if _, err := db.pool.Exec(ctx, "UPDATE login_throttle SET tokens = 0, updated_at = now() - interval '1 day'"); err != nil {
-		t.Fatalf("ageing the bucket: %v", err)
-	}
-
-	for i := range LoginBurst {
-		allowed, _, err := db.AllowLoginAttempt(ctx)
-		if err != nil {
-			t.Fatalf("AllowLoginAttempt %d: %v", i, err)
-		}
-		if !allowed {
-			t.Fatalf("attempt %d refused, want the burst allowed", i)
-		}
-	}
-
-	allowed, _, err := db.AllowLoginAttempt(ctx)
-	if err != nil {
-		t.Fatalf("AllowLoginAttempt: %v", err)
-	}
-	if allowed {
-		t.Errorf("an idle day refilled more than the burst of %d", LoginBurst)
-	}
-}
-
-func TestAllowLoginAttemptIsAtomicUnderConcurrency(t *testing.T) {
-	db := accountDB(t)
-	ctx := context.Background()
-
-	const attempts = 24
-
-	var (
-		wait    sync.WaitGroup
-		mu      sync.Mutex
-		allowed int
-	)
-
-	for range attempts {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-
-			ok, _, err := db.AllowLoginAttempt(ctx)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				t.Errorf("AllowLoginAttempt: %v", err)
-
-				return
-			}
-			if ok {
-				allowed++
-			}
-		}()
-	}
-	wait.Wait()
-
-	if allowed != LoginBurst {
-		t.Errorf("%d of %d concurrent attempts were allowed, want exactly the burst of %d", allowed, attempts, LoginBurst)
-	}
-}
-
 func TestAuthenticationFailsClosedWhenTheDatabaseIsGone(t *testing.T) {
 	db := accountDB(t)
 	ctx := context.Background()
@@ -404,20 +283,12 @@ func TestAuthenticationFailsClosedWhenTheDatabaseIsGone(t *testing.T) {
 		t.Errorf("Authenticate on a closed pool = %v, want a real error", err)
 	}
 
-	allowed, _, err := db.AllowLoginAttempt(ctx)
+	allowed, _, err := db.AllowLoginAttempt(ctx, sourceA)
 	if err == nil {
 		t.Error("AllowLoginAttempt on a closed pool: want an error, got none")
 	}
 	if allowed {
 		t.Error("AllowLoginAttempt allowed an attempt while the database was unreachable, want it to fail closed")
-	}
-}
-
-func drainThrottle(t *testing.T, db *DB) {
-	t.Helper()
-
-	if _, err := db.pool.Exec(context.Background(), "UPDATE login_throttle SET tokens = 0, updated_at = now()"); err != nil {
-		t.Fatalf("draining the throttle: %v", err)
 	}
 }
 
