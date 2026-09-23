@@ -38,11 +38,15 @@ func (s *server) signedIn(c fiber.Ctx) error {
 }
 
 func (s *server) directory(c fiber.Ctx) error {
-	l, err := s.layout(c, "Tous les espaces", nil)
+	l, err := s.layout(c, "Espaces", nil)
 	if err != nil {
 		return err
 	}
 	l.InDirectory = true
+
+	if l.Workspaces, err = s.db.ListWorkspaces(c.Context()); err != nil {
+		return internalError("listing the workspaces", err)
+	}
 
 	return s.render(c, fiber.StatusOK, templates.Directory(l))
 }
@@ -77,12 +81,11 @@ func (s *server) createWorkspace(c fiber.Ctx) error {
 		return s.renderCreate(c, fiber.StatusUnprocessableEntity, c.FormValue("from"), form)
 	}
 
-	w, err := s.db.CreateWorkspace(c.Context(), name, form.Type)
-	if err != nil {
+	if _, err := s.db.CreateWorkspace(c.Context(), name, form.Type); err != nil {
 		return internalError("creating a workspace", err)
 	}
 
-	return c.Redirect().Status(fiber.StatusSeeOther).To("/workspaces/" + w.ID)
+	return c.Redirect().Status(fiber.StatusSeeOther).To("/")
 }
 
 func (s *server) editWorkspace(c fiber.Ctx) error {
@@ -179,14 +182,9 @@ func (s *server) layout(c fiber.Ctx, title string, current *store.Workspace) (te
 		return templates.Layout{}, internalError("issuing a CSRF token", err)
 	}
 
-	list, err := s.db.ListWorkspaces(c.Context())
-	if err != nil {
-		return templates.Layout{}, internalError("listing the workspaces", err)
-	}
-
 	email, _ := c.Locals(emailKey).(string)
 
-	return templates.Layout{Title: title, Email: email, CSRFToken: token, Workspaces: list, Current: current}, nil
+	return templates.Layout{Title: title, Email: email, CSRFToken: token, Current: current, Version: s.cfg.version}, nil
 }
 
 func (s *server) render(c fiber.Ctx, status int, page templ.Component) error {

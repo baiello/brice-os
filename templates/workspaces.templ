@@ -15,39 +15,41 @@ templ shell(l Layout) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ l.Title } &middot; Brice OS</title>
+			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
 			<link rel="stylesheet" href="/static/shell.css"/>
 			<script src="/static/shell.js" defer></script>
 		</head>
 		<body>
 			<div class="shell">
 				<aside class="sidebar" id="menu" aria-label="Navigation">
-					<div class="brand"><span class="mark" aria-hidden="true">B</span><span class="name">Brice OS</span></div>
-					@scope(l)
-					if l.Current == nil {
-						<nav class="side-scroll" aria-label="Rubriques">
-							<a
-								class={ "nav", templ.KV("on", l.InDirectory) }
-								href="/"
-								if l.InDirectory {
-									aria-current="page"
-								}
-							>
-								<span class="ic">
-									@icon("grid", 16)
-								</span>
-								<span class="lbl">Espaces</span>
-							</a>
-						</nav>
-					}
+					<nav class="side-scroll" aria-label="Rubriques">
+						<a
+							class={ "nav", templ.KV("on", l.InDirectory) }
+							href="/"
+							if l.InDirectory {
+								aria-current="page"
+							}
+						>
+							<span class="ic">
+								@icon("layers", 16)
+							</span>
+							<span class="lbl">Espaces</span>
+						</a>
+					</nav>
 					<div class="side-foot">
-						<span class="ava" aria-hidden="true">B</span>
-						<div class="who"><b>Brice</b><span>{ l.Email }</span></div>
-						<form method="post" action="/logout">
-							<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
-							<button type="submit" class="icon-btn" aria-label="Se déconnecter" title="Se déconnecter">
-								@icon("logout", 14)
-							</button>
-						</form>
+						<div class="acct">
+							<span class="ava" aria-hidden="true">B</span>
+							<div class="who"><b>Brice</b><span>{ l.Email }</span></div>
+						</div>
+						<div class="ver-row">
+							<span class="ver">{ l.Version }</span>
+							<form method="post" action="/logout">
+								<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
+								<button type="submit" class="icon-btn" aria-label="Se déconnecter" title="Se déconnecter">
+									@icon("logout", 14)
+								</button>
+							</form>
+						</div>
 					</div>
 				</aside>
 				<a class="scrim" href="#" tabindex="-1" aria-label="Fermer le menu"></a>
@@ -57,77 +59,6 @@ templ shell(l Layout) {
 			</div>
 		</body>
 	</html>
-}
-
-// scope is the workspace selector: a native disclosure of links, which the
-// script turns into a searchable list.
-templ scope(l Layout) {
-	<div class="scope">
-		<div class="scope-lbl" id="scope-lbl">Espace</div>
-		<details id="scope">
-			<summary class="scope-btn" title={ l.currentName() } aria-describedby="scope-lbl">
-				<span class="ic">
-					@icon(l.currentIcon(), 16)
-				</span>
-				<span class="nm">{ l.currentName() }</span>
-				<span class="chev">
-					@icon("chev", 12)
-				</span>
-			</summary>
-			<div class="scope-pop">
-				<div class="field" hidden>
-					<span class="sic">
-						@icon("search", 13)
-					</span>
-					<input type="text" placeholder="Rechercher un espace…" autocomplete="off" enterkeyhint="go" aria-label="Rechercher un espace" aria-controls="scope-list"/>
-				</div>
-				<ul class="scope-list" id="scope-list" aria-label="Espaces">
-					<li>
-						<a
-							class={ "scope-opt", templ.KV("on", l.Current == nil) }
-							href="/"
-							if l.Current == nil {
-								aria-current="true"
-							}
-						>
-							<span class="ic">
-								@icon("grid", 16)
-							</span>
-							<span class="lbl">Tous les espaces</span>
-						</a>
-					</li>
-					if len(l.Workspaces) > 0 {
-						<li class="scope-sep" role="presentation"></li>
-					}
-					for _, w := range l.Workspaces {
-						<li>
-							<a
-								class={ "scope-opt", templ.KV("on", l.Current != nil && l.Current.ID == w.ID) }
-								href={ templ.SafeURL(workspacePath(w)) }
-								if l.Current != nil && l.Current.ID == w.ID {
-									aria-current="true"
-								}
-							>
-								<span class="ic">
-									@icon(typeIcons[w.Type], 16)
-								</span>
-								<span class="lbl">{ w.Name }</span>
-								<span class="ty">{ typeLabels[w.Type] }</span>
-							</a>
-						</li>
-					}
-				</ul>
-				<p class="scope-none" hidden>Aucun espace ne correspond.</p>
-				<div class="scope-sep"></div>
-				<a class="scope-opt add" href={ templ.SafeURL(l.createPath()) }>
-					<span class="ic">
-						@icon("plus", 16)
-					</span>
-					<span class="lbl">Créer un espace</span>
-				</a>
-			</div>
-		</details>
-	</div>
 }
 
 templ menuBtn() {
@@ -142,7 +73,7 @@ templ Directory(l Layout) {
 			<div class="head">
 				@menuBtn()
 				<div class="ht">
-					<h1>Tous les espaces</h1>
+					<h1>Espaces</h1>
 				</div>
 				<a class="btn primary" href="/workspaces/new" aria-label="Nouvel espace">
 					<span class="ic">
@@ -257,7 +188,7 @@ templ formPage(l Layout, title, action, submit string) {
 	}
 }
 
-templ nameField(f WorkspaceForm) {
+templ nameField(f WorkspaceForm, focus bool) {
 	<div class={ "fr", templ.KV("bad", f.NameError != "") }>
 		<label class="l" for="name">Nom</label>
 		<input
@@ -267,7 +198,7 @@ templ nameField(f WorkspaceForm) {
 			value={ f.Name }
 			autocomplete="off"
 			required
-			if f.NameError != "" || f.TypeError == "" {
+			if focus {
 				autofocus
 			}
 			if f.NameError != "" {
@@ -286,7 +217,6 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 		if l.Current != nil {
 			<input type="hidden" name="from" value={ l.Current.ID }/>
 		}
-		@nameField(f)
 		<fieldset
 			class={ "fr", templ.KV("bad", f.TypeError != "") }
 			if f.TypeError != "" {
@@ -303,7 +233,7 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 							value={ t }
 							checked?={ f.Type == t }
 							required
-							if i == 0 && f.TypeError != "" && f.NameError == "" {
+							if i == 0 && (f.TypeError != "" || f.NameError == "") {
 								autofocus
 							}
 						/>
@@ -318,11 +248,12 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 				<div class="err" id="type-err">{ f.TypeError }</div>
 			}
 		</fieldset>
+		@nameField(f, f.NameError != "" && f.TypeError == "")
 	}
 }
 
 templ RenamePage(l Layout, f WorkspaceForm) {
 	@formPage(l, "Renommer l'espace", workspacePath(*l.Current)+"/rename", "Enregistrer") {
-		@nameField(f)
+		@nameField(f, true)
 	}
 }

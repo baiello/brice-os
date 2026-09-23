@@ -38,6 +38,9 @@ type config struct {
 	// origin pins the canonical origin. Empty means the request Host, never a
 	// forwarded header.
 	origin string
+
+	// version is shown in the sidebar footer.
+	version string
 }
 
 func newConfig(getenv func(string) string) (config, error) {
