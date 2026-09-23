@@ -24,8 +24,11 @@ const usage = `usage:
   brice-os db migrate                                          the same thing, spelled shorter
   brice-os db migrate down --confirm-destructive               undo the last migration, losing what it created
   brice-os user create --email <address> [--password-stdin]    create the one account
+  brice-os user seed                                           create the non-production test account unless one exists
 
-The database is read from the DATABASE_URL environment variable.`
+The database is read from the DATABASE_URL environment variable. user seed runs only
+when APP_ENV is development, test or review, and reads TEST_EMAIL and
+TEST_PASSWORD.`
 
 const (
 	commandNeedsDatabase = "DATABASE_URL is not set: point it at the PostgreSQL database"
@@ -165,11 +168,18 @@ func migrateDown(ctx context.Context, c cli, args []string) error {
 }
 
 func runUser(ctx context.Context, c cli, args []string) error {
-	if len(args) == 0 || args[0] != "create" {
+	if len(args) == 0 {
 		return fmt.Errorf("unknown user command\n\n%s", usage)
 	}
 
-	return createUser(ctx, c, args[1:])
+	switch args[0] {
+	case "create":
+		return createUser(ctx, c, args[1:])
+	case "seed":
+		return seedUser(ctx, c, args[1:])
+	default:
+		return fmt.Errorf("unknown user command\n\n%s", usage)
+	}
 }
 
 func createUser(ctx context.Context, c cli, args []string) error {
@@ -220,6 +230,64 @@ func createUser(ctx context.Context, c cli, args []string) error {
 	}
 
 	fmt.Fprintf(c.stdout, "The account %q is created.\n", email)
+
+	return nil
+}
+
+func seedUser(ctx context.Context, c cli, args []string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("user seed takes no argument\n\n%s", usage)
+	}
+
+	switch c.getenv("APP_ENV") {
+	case "development", "test", "review":
+	default:
+		return errors.New("user seed refused: APP_ENV must be exactly development, test or review. Nothing else was read")
+	}
+
+	address := c.getenv("TEST_EMAIL")
+	password := c.getenv("TEST_PASSWORD")
+
+	var missing []string
+	if address == "" {
+		missing = append(missing, "TEST_EMAIL")
+	}
+	if password == "" {
+		missing = append(missing, "TEST_PASSWORD")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("user seed needs %s: set it in the environment", strings.Join(missing, " and "))
+	}
+
+	email, err := store.NormalizeEmail(address)
+	if err != nil {
+		return err
+	}
+	if len(password) < store.MinPasswordBytes || len(password) > store.MaxPasswordBytes {
+		return store.ErrPasswordLength
+	}
+
+	ctx, stop := interruptible(ctx)
+	defer stop()
+
+	db, err := openDatabase(ctx, c.getenv, commandNeedsDatabase)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	switch err := db.CreateAccount(ctx, email, []byte(password)); {
+	case errors.Is(err, store.ErrAccountExists):
+		fmt.Fprintln(c.stdout, "An account already exists: it is left unchanged.")
+
+		return nil
+	case errors.Is(err, store.ErrNotMigrated):
+		return errors.New("the database schema is missing: run `brice-os db migrate up` first")
+	case err != nil:
+		return err
+	}
+
+	fmt.Fprintf(c.stdout, "The account %q is seeded.\n", email)
 
 	return nil
 }

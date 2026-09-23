@@ -1,5 +1,11 @@
 {
   "name": "Brice OS",
+  "env": {
+    "APP_ENV": {
+      "description": "Marks review apps as non-production so `web user seed` may run",
+      "value": "review"
+    }
+  },
   "addons": [
     {
       "plan": "postgresql:postgresql-starter-512",
@@ -9,6 +15,6 @@
     }
   ],
   "scripts": {
-    "first-deploy": "web db migrate up"
+    "first-deploy": "web db migrate up && web user seed"
   }
 }

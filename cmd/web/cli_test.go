@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/baiello/brice-os/internal/store"
 )
 
 const (
@@ -296,6 +299,7 @@ func TestRunNeverEchoesTheArgumentsItRefuses(t *testing.T) {
 		{name: "unknown db command", args: []string{"db", token}},
 		{name: "unknown user command", args: []string{"user", token}},
 		{name: "extra argument after db migrate", args: []string{"db", "migrate", token}},
+		{name: "extra argument after user seed", args: []string{"user", "seed", token}},
 	}
 
 	for _, tt := range commands {
@@ -502,5 +506,261 @@ func TestRunCreateRefusesAnInvalidEmailBeforeAskingForAPassword(t *testing.T) {
 func TestUsageNamesTheCreateCommand(t *testing.T) {
 	if !strings.Contains(usage, "user create --email") {
 		t.Error("the usage does not name `user create --email`")
+	}
+}
+
+const (
+	seedEmail    = "review-tester@example.com"
+	seedPassword = "a throwaway review password"
+)
+
+func seedCLI(dsn string, env map[string]string) *recorder {
+	c := newCLI(dsn, "")
+	values := map[string]string{"DATABASE_URL": dsn}
+	for name, value := range env {
+		values[name] = value
+	}
+	c.cli.getenv = environment(values)
+
+	return c
+}
+
+func seedEnv(appEnv, email, password string) map[string]string {
+	return map[string]string{
+		"APP_ENV":       appEnv,
+		"TEST_EMAIL":    email,
+		"TEST_PASSWORD": password,
+	}
+}
+
+func accountRows(t *testing.T, dsn string) int {
+	t.Helper()
+
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connecting to the test schema: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	var rows int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM account").Scan(&rows); err != nil {
+		t.Fatalf("counting the account rows: %v", err)
+	}
+
+	return rows
+}
+
+func TestRunSeedRefusesOutsideNonProductionBeforeReadingAnythingElse(t *testing.T) {
+	const marker = "production-marker-token"
+
+	for _, appEnv := range []string{"", "production", "prod", "staging", "Review", "review ", " development", "TEST", marker} {
+		t.Run(appEnv, func(t *testing.T) {
+			c := newCLI("", "")
+			c.cli.getenv = func(name string) string {
+				if name != "APP_ENV" {
+					t.Errorf("%s was read before APP_ENV was accepted", name)
+				}
+
+				return appEnv
+			}
+
+			err := run(context.Background(), c.cli, []string{"user", "seed"})
+			if err == nil {
+				t.Fatal("want an error, got none")
+			}
+			if !strings.Contains(err.Error(), "APP_ENV") {
+				t.Errorf("error = %v, want it to name APP_ENV", err)
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("the error echoes the APP_ENV value: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunSeedRefusedLeavesARealDatabaseEmpty(t *testing.T) {
+	dsn := testDSN(t)
+	ctx := context.Background()
+
+	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "up"}); err != nil {
+		t.Fatalf("db migrate up: %v", err)
+	}
+
+	for _, appEnv := range []string{"", "production"} {
+		c := seedCLI(dsn, seedEnv(appEnv, seedEmail, seedPassword))
+		if err := run(ctx, c.cli, []string{"user", "seed"}); err == nil {
+			t.Fatalf("APP_ENV=%q: want an error, got none", appEnv)
+		}
+	}
+
+	if rows := accountRows(t, dsn); rows != 0 {
+		t.Errorf("a refused seed created %d account row(s)", rows)
+	}
+}
+
+func TestRunSeedRequiresBothCredentials(t *testing.T) {
+	const dsn = "postgres://brice:hunter2-very-secret@127.0.0.1:1/brice?sslmode=disable"
+
+	cases := []struct {
+		name, email, password string
+		missing               []string
+	}{
+		{name: "no email", password: seedPassword, missing: []string{"TEST_EMAIL"}},
+		{name: "no password", email: seedEmail, missing: []string{"TEST_PASSWORD"}},
+		{name: "neither", missing: []string{"TEST_EMAIL", "TEST_PASSWORD"}},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			c := seedCLI(dsn, seedEnv("review", tt.email, tt.password))
+
+			err := run(context.Background(), c.cli, []string{"user", "seed"})
+			if err == nil {
+				t.Fatal("want an error, got none")
+			}
+			for _, name := range tt.missing {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("error = %v, want it to name %s", err, name)
+				}
+			}
+			if strings.Contains(err.Error(), seedEmail) || strings.Contains(err.Error(), seedPassword) {
+				t.Errorf("the error echoes a credential: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunSeedValidatesTheCredentialsBeforeOpeningTheDatabase(t *testing.T) {
+	const dsn = "postgres://brice:hunter2-very-secret@127.0.0.1:1/brice?sslmode=disable"
+
+	cases := []struct {
+		name, email, password, want string
+	}{
+		{name: "invalid email", email: "brice@localhost", password: seedPassword, want: "email"},
+		{name: "short password", email: seedEmail, password: strings.Repeat("s", store.MinPasswordBytes-1), want: store.ErrPasswordLength.Error()},
+		{name: "long password", email: seedEmail, password: strings.Repeat("l", store.MaxPasswordBytes+1), want: store.ErrPasswordLength.Error()},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			c := seedCLI(dsn, seedEnv("test", tt.email, tt.password))
+
+			err := run(context.Background(), c.cli, []string{"user", "seed"})
+			if err == nil {
+				t.Fatal("want an error, got none")
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("error = %v, want it to mention %q rather than the database", err, tt.want)
+			}
+			if strings.Contains(err.Error(), tt.password) {
+				t.Errorf("the error echoes the password: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunSeedCreatesTheAccountInEachNonProductionEnvironment(t *testing.T) {
+	for _, appEnv := range []string{"development", "test", "review"} {
+		t.Run(appEnv, func(t *testing.T) {
+			dsn := testDSN(t)
+			ctx := context.Background()
+
+			if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "up"}); err != nil {
+				t.Fatalf("db migrate up: %v", err)
+			}
+
+			c := seedCLI(dsn, seedEnv(appEnv, "  Review-Tester@Example.com ", seedPassword))
+			if err := run(ctx, c.cli, []string{"user", "seed"}); err != nil {
+				t.Fatalf("user seed: %v", err)
+			}
+			if out := c.stdout.String(); !strings.Contains(out, seedEmail) {
+				t.Errorf("user seed printed %q, want the email", out)
+			}
+			if out := c.stdout.String() + c.stderr.String(); strings.Contains(out, seedPassword) {
+				t.Error("user seed echoed the password")
+			}
+
+			email, hash := storedAccount(t, dsn)
+			if email != seedEmail {
+				t.Errorf("stored email = %q, want %q", email, seedEmail)
+			}
+			if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(seedPassword)); err != nil {
+				t.Errorf("the stored hash does not verify the password: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunSeedLeavesAnExistingAccountUnchanged(t *testing.T) {
+	dsn := testDSN(t)
+	ctx := context.Background()
+
+	early := seedCLI(dsn, seedEnv("review", seedEmail, seedPassword))
+	err := run(ctx, early.cli, []string{"user", "seed"})
+	if err == nil || !strings.Contains(err.Error(), "db migrate up") {
+		t.Fatalf("seeding before the migrations = %v, want an error pointing at db migrate up", err)
+	}
+
+	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "up"}); err != nil {
+		t.Fatalf("db migrate up: %v", err)
+	}
+
+	create := newCLI(dsn, testPassword+"\n")
+	if err := run(ctx, create.cli, []string{"user", "create", "--email", testEmail, "--password-stdin"}); err != nil {
+		t.Fatalf("user create: %v", err)
+	}
+	email, hash := storedAccount(t, dsn)
+
+	for range 2 {
+		c := seedCLI(dsn, seedEnv("review", seedEmail, seedPassword))
+		if err := run(ctx, c.cli, []string{"user", "seed"}); err != nil {
+			t.Fatalf("user seed over an existing account: %v", err)
+		}
+		if out := c.stdout.String(); !strings.Contains(out, "unchanged") {
+			t.Errorf("user seed printed %q, want it to say the account is unchanged", out)
+		}
+	}
+
+	if gotEmail, gotHash := storedAccount(t, dsn); gotEmail != email || gotHash != hash {
+		t.Errorf("user seed replaced the account: got (%q, %q), want (%q, %q)", gotEmail, gotHash, email, hash)
+	}
+}
+
+func TestRunSeedIsSafeToRunConcurrently(t *testing.T) {
+	dsn := testDSN(t)
+	ctx := context.Background()
+
+	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "up"}); err != nil {
+		t.Fatalf("db migrate up: %v", err)
+	}
+
+	const callers = 4
+	passwords := map[string]string{}
+	errs := make(chan error, callers)
+	for i := range callers {
+		email := fmt.Sprintf("seed-%d@example.com", i)
+		password := fmt.Sprintf("%s %d", seedPassword, i)
+		passwords[email] = password
+
+		c := seedCLI(dsn, seedEnv("review", email, password))
+		go func() { errs <- run(ctx, c.cli, []string{"user", "seed"}) }()
+	}
+	for range callers {
+		if err := <-errs; err != nil {
+			t.Errorf("concurrent user seed: %v", err)
+		}
+	}
+
+	if rows := accountRows(t, dsn); rows != 1 {
+		t.Fatalf("%d account rows, want exactly one", rows)
+	}
+	email, hash := storedAccount(t, dsn)
+	password, ok := passwords[email]
+	if !ok {
+		t.Fatalf("stored email %q belongs to no caller", email)
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+		t.Errorf("the stored hash does not match the winning caller's password: %v", err)
 	}
 }

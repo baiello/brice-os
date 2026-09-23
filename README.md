@@ -36,6 +36,18 @@ There is one account, created from the CLI; no public registration. The command 
 | `APP_ORIGIN` | Optional canonical HTTPS origin, e.g. `https://brice.example`. |
 | `AUTH_DEV_INSECURE` | `true` allows local HTTP and binds to `127.0.0.1`. Never enable in production. |
 | `TEST_DATABASE_URL` | Disposable PostgreSQL database for integration tests. |
+| `APP_ENV` | `development`, `test` or `review` allows `user seed`. Leave unset in production. |
+| `TEST_EMAIL`, `TEST_PASSWORD` | Test account read only by `user seed`. Dedicated throwaway values, never reused elsewhere. |
+
+### Test account
+
+Outside production, `user seed` creates the account from `TEST_EMAIL` and `TEST_PASSWORD`, which you set yourself. It refuses unless `APP_ENV` is exactly `development`, `test` or `review`, and leaves any existing account unchanged, so it is safe to rerun.
+
+Both variables are required: a valid email, and a password of 12 to 72 bytes. If either is missing or invalid, the command fails without printing their values. On a review app this fails its first deployment, so set them on the parent before opening a pull request. After migrating:
+
+```sh
+APP_ENV=development go run ./cmd/web user seed
+```
 
 ## Development
 
@@ -83,7 +95,7 @@ On the production application:
 - Enable **Force HTTPS** and database **Force TLS**.
 - Disable GitHub auto-deployment; production releases use the tag workflow.
 
-Scalingo runs `bin/go-pre-compile` to generate templates and the `postdeploy` hook to apply migrations. The release tag is embedded as `APP_VERSION`.
+Scalingo runs `bin/go-pre-compile` to generate templates and the `postdeploy` hook to apply migrations. The release tag is embedded as `APP_VERSION`. `APP_ENV` stays unset in production, so `user seed` refuses there.
 
 Create the account once in a Scalingo shell:
 
@@ -96,7 +108,9 @@ web user create --email brice@example.com
 
 Use the separate parent application `brice-os-review`, with no production secrets or database. Enable creation after CI passes, exclude forks and enable automatic destruction.
 
-`scalingo.json` provisions PostgreSQL when a review app is created. Existing apps do not acquire new addons on redeployment: add the addon manually or recreate the review app.
+`scalingo.json` provisions PostgreSQL when a review app is created, sets `APP_ENV=review`, and its `first-deploy` script replaces `postdeploy` on the first deployment to run `web db migrate up && web user seed`. Later deployments only migrate. Existing apps do not acquire new addons or rerun `first-deploy` on redeployment: add the addon manually or recreate the review app.
+
+Set `TEST_EMAIL` and `TEST_PASSWORD` on `brice-os-review` yourself; the manifest holds no credentials. Parent collaborators can read them, and any pull request's code runs with them in its environment, so they must never be a real password. Review apps copy the parent's variables at creation and never sync: to rotate, change them on the parent and recreate the open review apps, since an existing account is never replaced.
 
 ### Releases
 
