@@ -215,7 +215,7 @@ func TestHomeIsPrivate(t *testing.T) {
 	if location := res.Header.Get(fiber.HeaderLocation); location != "/login" {
 		t.Errorf("Location = %q, want /login", location)
 	}
-	if strings.Contains(body, "Sign out") {
+	if strings.Contains(body, "Se déconnecter") {
 		t.Error("the private page leaked to a signed-out visitor")
 	}
 }
@@ -251,7 +251,7 @@ func TestSignInLifecycle(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("GET / signed in = %d, want 200", res.StatusCode)
 	}
-	if !strings.Contains(body, "Signed in as "+testEmail) {
+	if !strings.Contains(body, testEmail) {
 		t.Error("the private page does not name the signed-in account")
 	}
 	if !strings.Contains(body, `<form method="post" action="/logout"`) {
@@ -294,7 +294,7 @@ func TestSessionSurvivesAServerRestart(t *testing.T) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("GET / after a restart = %d, want 200: the session is stored, not held in memory", res.StatusCode)
 	}
-	if !strings.Contains(body, "Signed in as brice") {
+	if !strings.Contains(body, testEmail) {
 		t.Error("the restarted server does not recognise the session")
 	}
 }
@@ -667,7 +667,7 @@ func TestADatabaseFailureIsNotAnOpenDoor(t *testing.T) {
 	if res.StatusCode != http.StatusInternalServerError {
 		t.Errorf("GET / with the database gone = %d, want 500 rather than a guess", res.StatusCode)
 	}
-	if strings.Contains(body, "Signed in as") {
+	if strings.Contains(body, "Tous les espaces") {
 		t.Error("the private page rendered while the session could not be checked")
 	}
 
@@ -828,7 +828,7 @@ func TestASecondTabKeepsTheCSRFTokenTheFirstWasServed(t *testing.T) {
 	signedIn := b.cookies["__Host-csrf"]
 	b.get("/")
 	if b.cookies["__Host-csrf"] != signedIn {
-		t.Error("loading the home page replaced the CSRF token")
+		t.Error("loading the directory replaced the CSRF token")
 	}
 }
 

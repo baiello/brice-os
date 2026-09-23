@@ -17,7 +17,7 @@ import (
 
 // allVersions is spelled out rather than counted from the embedded files: a
 // migration that is added, or lost, has to be a deliberate edit here.
-var allVersions = []int64{1, 2}
+var allVersions = []int64{1, 2, 3}
 
 func TestMigrateUpCreatesTheAccountTable(t *testing.T) {
 	db := migratedDB(t)
@@ -84,7 +84,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 			t.Fatalf("MigrateDown: %v", err)
 		}
 	}
-	for _, table := range []string{"account", "session", "login_throttle"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace"} {
 		if tableExists(t, db, table) {
 			t.Errorf("the %s table survived the rollback", table)
 		}
@@ -96,7 +96,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 	if err := db.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp after the rollback: %v", err)
 	}
-	for _, table := range []string{"account", "session", "login_throttle"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace"} {
 		if !tableExists(t, db, table) {
 			t.Errorf("the %s table was not re-created", table)
 		}
@@ -118,10 +118,10 @@ func TestMigrateAuthIsAdditiveAndPreservesTheAccount(t *testing.T) {
 	}
 	seedAccount(t, db)
 
-	if err := db.MigrateUp(ctx); err != nil {
-		t.Fatalf("MigrateUp onto the existing account: %v", err)
+	if err := db.migrateUp(ctx, embeddedUpTo(t, "0001_account.sql", "0002_auth.sql")); err != nil {
+		t.Fatalf("migrating the authentication schema onto the existing account: %v", err)
 	}
-	if got, want := appliedVersions(t, db), allVersions; !slices.Equal(got, want) {
+	if got, want := appliedVersions(t, db), []int64{1, 2}; !slices.Equal(got, want) {
 		t.Fatalf("applied versions = %v, want %v", got, want)
 	}
 	assertAccountIntact(t, db)

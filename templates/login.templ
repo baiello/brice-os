@@ -31,27 +31,3 @@ templ Login(page LoginPage) {
 		</body>
 	</html>
 }
-
-templ Home(page HomePage) {
-	<!DOCTYPE html>
-	<html lang="en">
-		<head>
-			<meta charset="utf-8"/>
-			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>{ page.Title } &middot; Brice OS</title>
-			<link rel="stylesheet" href="/static/app.css"/>
-		</head>
-		<body>
-			<main class="card">
-				<h1>{ page.Heading }</h1>
-				<div class="group">
-					<p class="who">{ page.Greeting() }</p>
-					<form method="post" action="/logout">
-						<input type="hidden" name="_csrf" value={ page.CSRFToken }/>
-						<button type="submit" class="btn">{ page.SubmitLabel }</button>
-					</form>
-				</div>
-			</main>
-		</body>
-	</html>
-}

@@ -80,8 +80,6 @@ input[type=text]:focus,input[type=email]:focus,input[type=password]:focus{
   color:#8f1f1f;
 }
 
-.who{margin:0;color:var(--ink-2)}
-
 .btn{
   padding:8px 12px;
   border:1px solid var(--blue);
