@@ -122,7 +122,7 @@ templ Directory(l Layout) {
 	}
 }
 
-templ WorkspacePage(l Layout, w store.Workspace, tasks []store.Task) {
+templ WorkspacePage(l Layout, w store.Workspace, tasks []store.TaskSummary) {
 	@shell(l) {
 		<div class="view">
 			<div class="head">
