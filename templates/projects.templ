@@ -1,0 +1,86 @@
+package templates
+
+import "github.com/baiello/brice-os/internal/store"
+
+// projectSection lists a workspace's projects by name alone.
+templ projectSection(w store.Workspace, projects []store.Project) {
+	<section class="projects" aria-labelledby="h-projects">
+		<div class="tasks-head">
+			<h2 id="h-projects">Projets</h2>
+			<a class="btn primary" href={ templ.SafeURL(workspacePath(w) + "/projects/new") } aria-label="Nouveau projet">
+				<span class="ic">
+					@icon("plus", 14)
+				</span>
+				<span class="btxt">Nouveau projet</span>
+			</a>
+		</div>
+		if len(projects) == 0 {
+			<div class="tasks-empty">
+				<p>Aucun projet dans cet espace pour l’instant.</p>
+				<p class="hint">Les projets créés ici apparaîtront dans cette liste.</p>
+			</div>
+		} else {
+			<ul class="list plist" aria-labelledby="h-projects">
+				for _, p := range projects {
+					<li>
+						<a class="trow one" href={ templ.SafeURL(projectPath(p)) }>
+							<span class="tx">
+								<span class="nm">{ p.Name }</span>
+							</span>
+							<span class="go">
+								@icon("right", 14)
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ ProjectPage(l Layout, p store.Project, tasks []store.TaskSummary) {
+	@shell(l) {
+		<div class="view">
+			<div class="head">
+				@menuBtn()
+				<div class="ht">
+					@backLink(link{workspacePath(*l.Current), l.Current.Name})
+					<h1>{ p.Name }</h1>
+					<div class="sub">Projet</div>
+				</div>
+			</div>
+			<div class="body flush">
+				@taskSection(*l.Current, tasks, false, workspacePath(*l.Current)+"/tasks/new?project="+p.ID, "Aucune tâche dans ce projet pour l’instant.", "Les tâches rattachées à ce projet apparaîtront ici.")
+			</div>
+		</div>
+	}
+}
+
+// ProjectCreatePage asks for the name alone.
+templ ProjectCreatePage(l Layout, f ProjectForm) {
+	@formPage(l, link{workspacePath(*l.Current), l.Current.Name}, "Nouveau projet", workspacePath(*l.Current)+"/projects", "Créer", "stacked narrow") {
+		<div class={ "fr", templ.KV("bad", f.NameError != "") }>
+			<label class="l" for="name">Nom</label>
+			<input
+				type="text"
+				id="name"
+				name="name"
+				value={ f.Name }
+				autocomplete="off"
+				placeholder="Ex. : Refonte du site vitrine"
+				required
+				autofocus
+				if f.NameError != "" {
+					aria-invalid="true"
+					aria-describedby="name-note name-err"
+				} else {
+					aria-describedby="name-note"
+				}
+			/>
+			<p class="note" id="name-note">Le projet est créé dans { l.Current.Name }.</p>
+			if f.NameError != "" {
+				<div class="err" id="name-err">{ f.NameError }</div>
+			}
+		</div>
+	}
+}

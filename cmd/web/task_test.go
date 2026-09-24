@@ -179,8 +179,8 @@ func TestTaskLifecycle(t *testing.T) {
 	assertContains(t, "a workspace with tasks", body, `<h2 id="h-tasks">Tâches</h2>`,
 		`href="`+newest+`"`, `<span class="nm">Synthèse du point mensuel</span>`, `<span class="nm">Relire la refonte</span>`,
 		`<span class="nm">Atelier de rentrée</span>`, `<span class="ty">Prête</span>`, `<span class="ty">Annulée</span>`,
-		`class="trow off" href="`+canceled+`"`, `<span>Tâche</span><span>Statut</span>`)
-	// The list shows only the title and a plain status, never a badge, the context or the instruction.
+		`class="trow off nopj" href="`+canceled+`"`, `<span>Tâche</span><span>Projet</span><span>Statut</span>`)
+	// The list shows the title, a plain project and a plain status, never a badge, the context or the instruction.
 	assertOmits(t, "a workspace with tasks", body, `class="status`, `class="n"`, "Aucune tâche", "Consigne non renseignée", "Le client hésite",
 		"Lire la proposition", "Proposer un format", "Rassembler les décisions")
 	assertOrder(t, "the task list", body, `href="`+newest+`"`, `href="`+draft+`"`, `href="`+canceled+`"`)
@@ -194,7 +194,7 @@ func TestTaskLifecycle(t *testing.T) {
 	assertContains(t, "a restored task", body, `class="status draft">Brouillon</span>`)
 	assertOmits(t, "a restored task", body, "is-canceled")
 	_, body = b.get(kocoa)
-	assertContains(t, "a workspace with a restored task", body, `class="trow" href="`+canceled+`"`, `<span class="ty">Brouillon</span>`)
+	assertContains(t, "a workspace with a restored task", body, `class="trow nopj" href="`+canceled+`"`, `<span class="ty">Brouillon</span>`)
 	assertOmits(t, "a workspace with a restored task", body, `class="status`)
 
 	// Without its instruction, a task with a context still shows only its title.
@@ -204,9 +204,7 @@ func TestTaskLifecycle(t *testing.T) {
 	}
 	exec(t, dsn, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM task WHERE title = 'Relire la refonte' AND context = E'Le client hésite\nentre deux offres' AND instruction = '') THEN RAISE 'the cleared instruction was not stored'; END IF; END $$`)
 	_, body = b.get(kocoa)
-	if !regexp.MustCompile(`href="` + regexp.QuoteMeta(draft) + `"><span class="tx"><span class="nm">Relire la refonte</span></span>\s*<span class="ty">Prête</span>`).MatchString(body) {
-		t.Errorf("a workspace after clearing an instruction does not show only the title and status for %s", draft)
-	}
+	assertTaskRow(t, "a workspace after clearing an instruction", body, draft, "Relire la refonte", "", "Prête")
 	assertOmits(t, "a workspace after clearing an instruction", body, "Consigne non renseignée", "Le client hésite", "Lire la proposition")
 }
 
@@ -433,6 +431,7 @@ func TestTheLargeBodyLimitMatchesOnlyTheTaskForms(t *testing.T) {
 		base + "/nope/edit":                              maxBodyBytes,
 		base + "/" + task + "/edit/../../../../../login": maxBodyBytes,
 		"/workspaces/nope/tasks":                         maxBodyBytes,
+		"/workspaces/" + id + "/projects":                maxBodyBytes,
 		"/workspaces/" + id + "/Tasks":                   maxBodyBytes,
 		"https://brice.example" + base:                   maxBodyBytes,
 	} {

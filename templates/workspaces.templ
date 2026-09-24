@@ -122,7 +122,7 @@ templ Directory(l Layout) {
 	}
 }
 
-templ WorkspacePage(l Layout, w store.Workspace, tasks []store.TaskSummary) {
+templ WorkspacePage(l Layout, w store.Workspace, projects []store.Project, tasks []store.TaskSummary) {
 	@shell(l) {
 		<div class="view">
 			<div class="head">
@@ -152,7 +152,8 @@ templ WorkspacePage(l Layout, w store.Workspace, tasks []store.TaskSummary) {
 						@readField("h-role", "Mon rôle dans cet espace", w.UserRoleContext, false)
 					</div>
 				}
-				@taskSection(w, tasks)
+				@projectSection(w, projects)
+				@taskSection(w, tasks, true, workspacePath(w)+"/tasks/new", "Aucune tâche dans cet espace pour l’instant.", "Les tâches créées ici apparaîtront dans cette liste.")
 			</div>
 		</div>
 	}

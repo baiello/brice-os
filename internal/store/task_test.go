@@ -37,7 +37,7 @@ func TestTasksAreCreatedAsDraftsReadAndEdited(t *testing.T) {
 		t.Fatalf("ListTasks on a new workspace = %v, %v; want none", list, err)
 	}
 
-	created, err := db.CreateTask(ctx, kocoa.ID, "  Préparer la synthèse \t", "\r\nLe point mensuel\ra eu lieu ", " Rassembler\r\nles décisions\r ", "")
+	created, err := db.CreateTask(ctx, kocoa.ID, "  Préparer la synthèse \t", "\r\nLe point mensuel\ra eu lieu ", " Rassembler\r\nles décisions\r ", "", "")
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -53,7 +53,7 @@ func TestTasksAreCreatedAsDraftsReadAndEdited(t *testing.T) {
 	}
 
 	for _, status := range []string{"ready", "canceled", "draft", "ready"} {
-		got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, " Synthèse ", " Un client\r\nexigeant ", "", "\tUne note\n", status)
+		got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, " Synthèse ", " Un client\r\nexigeant ", "", "\tUne note\n", status, "")
 		if err != nil {
 			t.Fatalf("UpdateTask to %s: %v", status, err)
 		}
@@ -67,7 +67,7 @@ func TestTasksAreCreatedAsDraftsReadAndEdited(t *testing.T) {
 	}
 
 	// An empty context clears the stored one.
-	got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, "Synthèse", " \r\n ", "", "", "draft")
+	got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, "Synthèse", " \r\n ", "", "", "draft", "")
 	if err != nil || got.Context != "" {
 		t.Errorf("clearing the context = %+v, %v; want an empty context", got, err)
 	}
@@ -80,21 +80,21 @@ func TestTasksAreListedNewestFirstWithCanceledLast(t *testing.T) {
 
 	ids := map[string]string{}
 	for _, title := range []string{"Première", "Annulée tôt", "Deuxième", "Annulée tard", "Troisième"} {
-		task, err := db.CreateTask(ctx, kocoa.ID, title, "", "", "")
+		task, err := db.CreateTask(ctx, kocoa.ID, title, "", "", "", "")
 		if err != nil {
 			t.Fatalf("CreateTask(%q): %v", title, err)
 		}
 		ids[title] = task.ID
 	}
-	if _, err := db.CreateTask(ctx, other.ID, "Ailleurs", "", "", ""); err != nil {
+	if _, err := db.CreateTask(ctx, other.ID, "Ailleurs", "", "", "", ""); err != nil {
 		t.Fatalf("CreateTask elsewhere: %v", err)
 	}
 	for _, title := range []string{"Annulée tôt", "Annulée tard"} {
-		if _, err := db.UpdateTask(ctx, kocoa.ID, ids[title], title, "", "", "", "canceled"); err != nil {
+		if _, err := db.UpdateTask(ctx, kocoa.ID, ids[title], title, "", "", "", "canceled", ""); err != nil {
 			t.Fatalf("UpdateTask: %v", err)
 		}
 	}
-	if _, err := db.UpdateTask(ctx, kocoa.ID, ids["Première"], "Première", "", "", "", "ready"); err != nil {
+	if _, err := db.UpdateTask(ctx, kocoa.ID, ids["Première"], "Première", "", "", "", "ready", ""); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestTaskTitlesTextsAndStatusesAreValidated(t *testing.T) {
 	astral := strings.Repeat("A", MaxTaskTitle-1) + "😀"
 	full := strings.Repeat("😀", MaxWorkspaceText)
 	for _, title := range []string{long, astral, "a" + strings.Repeat(" ", 3) + "b"} {
-		if _, err := db.CreateTask(ctx, kocoa.ID, title, full, full, full); err != nil {
+		if _, err := db.CreateTask(ctx, kocoa.ID, title, full, full, full, ""); err != nil {
 			t.Errorf("CreateTask with the title %.12q and three full texts: %v", title, err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestTaskTitlesTextsAndStatusesAreValidated(t *testing.T) {
 		{"Titre", "", "a\x00b", "", ErrWorkspaceTextInvalid},
 		{"Titre", "", "", "\xff", ErrWorkspaceTextInvalid},
 	} {
-		if _, err := db.CreateTask(ctx, kocoa.ID, tc.title, tc.context, tc.instruction, tc.result); !errors.Is(err, tc.want) {
+		if _, err := db.CreateTask(ctx, kocoa.ID, tc.title, tc.context, tc.instruction, tc.result, ""); !errors.Is(err, tc.want) {
 			t.Errorf("CreateTask(%.12q, %.12q, %.12q, %.12q) = %v, want %v", tc.title, tc.context, tc.instruction, tc.result, err, tc.want)
 		}
 	}
@@ -155,7 +155,7 @@ func TestTaskTitlesTextsAndStatusesAreValidated(t *testing.T) {
 		t.Errorf("refused creations left %d tasks, want 3", len(list))
 	}
 
-	task, err := db.CreateTask(ctx, kocoa.ID, "Avant", "Avant", "Avant", "Avant")
+	task, err := db.CreateTask(ctx, kocoa.ID, "Avant", "Avant", "Avant", "Avant", "")
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -170,10 +170,10 @@ func TestTaskTitlesTextsAndStatusesAreValidated(t *testing.T) {
 		{"Titre", "a\x1bb", "ready", ErrWorkspaceTextInvalid},
 		{"Titre", full + "😀", "ready", ErrWorkspaceTextTooLong},
 	} {
-		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, tc.title, tc.text, "", "", tc.status); !errors.Is(err, tc.want) {
+		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, tc.title, tc.text, "", "", tc.status, ""); !errors.Is(err, tc.want) {
 			t.Errorf("UpdateTask(%q, context %.12q, %q) = %v, want %v", tc.title, tc.text, tc.status, err, tc.want)
 		}
-		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, tc.title, "", tc.text, tc.text, tc.status); !errors.Is(err, tc.want) {
+		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, tc.title, "", tc.text, tc.text, tc.status, ""); !errors.Is(err, tc.want) {
 			t.Errorf("UpdateTask(%q, %.12q, %q) = %v, want %v", tc.title, tc.text, tc.status, err, tc.want)
 		}
 	}
@@ -188,7 +188,7 @@ func TestTasksStayInsideTheirWorkspace(t *testing.T) {
 	ctx := context.Background()
 	kocoa, other := twoWorkspaces(t, db)
 
-	task, err := db.CreateTask(ctx, kocoa.ID, "Secrète", "Contexte", "Consigne", "")
+	task, err := db.CreateTask(ctx, kocoa.ID, "Secrète", "Contexte", "Consigne", "", "")
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestTasksStayInsideTheirWorkspace(t *testing.T) {
 	if _, err := db.Task(ctx, other.ID, task.ID); !errors.Is(err, ErrTaskNotFound) {
 		t.Errorf("Task through another workspace = %v, want ErrTaskNotFound", err)
 	}
-	if _, err := db.UpdateTask(ctx, other.ID, task.ID, "Volée", "", "", "", "canceled"); !errors.Is(err, ErrTaskNotFound) {
+	if _, err := db.UpdateTask(ctx, other.ID, task.ID, "Volée", "", "", "", "canceled", ""); !errors.Is(err, ErrTaskNotFound) {
 		t.Errorf("UpdateTask through another workspace = %v, want ErrTaskNotFound", err)
 	}
 	if list, err := db.ListTasks(ctx, other.ID); err != nil || len(list) != 0 {
@@ -214,13 +214,13 @@ func TestTasksStayInsideTheirWorkspace(t *testing.T) {
 		if _, err := db.Task(ctx, id, task.ID); !errors.Is(err, ErrTaskNotFound) {
 			t.Errorf("Task in the workspace %q = %v, want ErrTaskNotFound", id, err)
 		}
-		if _, err := db.UpdateTask(ctx, kocoa.ID, id, "Titre", "", "", "", "draft"); !errors.Is(err, ErrTaskNotFound) {
+		if _, err := db.UpdateTask(ctx, kocoa.ID, id, "Titre", "", "", "", "draft", ""); !errors.Is(err, ErrTaskNotFound) {
 			t.Errorf("UpdateTask(%q) = %v, want ErrTaskNotFound", id, err)
 		}
-		if _, err := db.UpdateTask(ctx, id, task.ID, "Titre", "", "", "", "draft"); !errors.Is(err, ErrTaskNotFound) {
+		if _, err := db.UpdateTask(ctx, id, task.ID, "Titre", "", "", "", "draft", ""); !errors.Is(err, ErrTaskNotFound) {
 			t.Errorf("UpdateTask in the workspace %q = %v, want ErrTaskNotFound", id, err)
 		}
-		if _, err := db.CreateTask(ctx, id, "Titre", "", "", ""); !errors.Is(err, ErrWorkspaceNotFound) {
+		if _, err := db.CreateTask(ctx, id, "Titre", "", "", "", ""); !errors.Is(err, ErrWorkspaceNotFound) {
 			t.Errorf("CreateTask in the workspace %q = %v, want ErrWorkspaceNotFound", id, err)
 		}
 	}
@@ -300,13 +300,13 @@ func TestMigrateTasksIsAdditive(t *testing.T) {
 	if got, err := db.Workspace(ctx, kocoa.ID); err != nil || got != kocoa {
 		t.Errorf("Workspace after the upgrade = %+v, %v; want %+v", got, err, kocoa)
 	}
-	var id string
-	if err := db.pool.QueryRow(ctx, "INSERT INTO task (workspace_id, title, context) VALUES ($1, 'Tâche', 'Un contexte') RETURNING id::text", kocoa.ID).Scan(&id); err != nil {
+	// Read without the store, whose columns belong to the latest schema.
+	var status, taskContext string
+	if err := db.pool.QueryRow(ctx, "INSERT INTO task (workspace_id, title, context) VALUES ($1, 'Tâche', 'Un contexte') RETURNING status, context", kocoa.ID).Scan(&status, &taskContext); err != nil {
 		t.Fatalf("inserting a task: %v", err)
 	}
-	want := Task{ID: id, WorkspaceID: kocoa.ID, Title: "Tâche", Context: "Un contexte", Status: "draft"}
-	if got, err := db.Task(ctx, kocoa.ID, id); err != nil || got != want {
-		t.Errorf("Task after the upgrade = %+v, %v; want %+v", got, err, want)
+	if status != "draft" || taskContext != "Un contexte" {
+		t.Errorf("a task after the upgrade = %q, %q; want a draft with its context", status, taskContext)
 	}
 
 	if err := db.MigrateDown(ctx); err != nil {
