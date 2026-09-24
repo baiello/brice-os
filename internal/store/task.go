@@ -34,6 +34,13 @@ type Task struct {
 	Status         string
 }
 
+// TaskSummary is what a workspace's task list shows of a task.
+type TaskSummary struct {
+	ID     string
+	Title  string
+	Status string
+}
+
 const taskColumns = "id::text, workspace_id::text, title, context, instruction, expected_result, status"
 
 // NormalizeTaskTitle trims a title and checks it can be stored.
@@ -47,7 +54,7 @@ func NormalizeTaskTitle(raw string) (string, error) {
 }
 
 // ListTasks returns a workspace's tasks, newest first, canceled ones last.
-func (db *DB) ListTasks(ctx context.Context, workspaceID string) ([]Task, error) {
+func (db *DB) ListTasks(ctx context.Context, workspaceID string) ([]TaskSummary, error) {
 	var workspace pgtype.UUID
 	if workspace.Scan(workspaceID) != nil {
 		return nil, ErrWorkspaceNotFound
@@ -56,13 +63,13 @@ func (db *DB) ListTasks(ctx context.Context, workspaceID string) ([]Task, error)
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
-	rows, err := db.pool.Query(ctx, `SELECT `+taskColumns+` FROM task WHERE workspace_id = $1
+	rows, err := db.pool.Query(ctx, `SELECT id::text, title, status FROM task WHERE workspace_id = $1
 		ORDER BY status = 'canceled', created_at DESC, id`, workspace)
 	if err != nil {
 		return nil, db.fail("listing the tasks", err)
 	}
 
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Task])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[TaskSummary])
 	if err != nil {
 		return nil, db.fail("listing the tasks", err)
 	}

@@ -109,8 +109,8 @@ func TestTasksAreListedNewestFirstWithCanceledLast(t *testing.T) {
 	if want := []string{"Troisième", "Deuxième", "Première", "Annulée tard", "Annulée tôt"}; !slices.Equal(titles, want) {
 		t.Errorf("ListTasks = %q, want %q", titles, want)
 	}
-	if list[2].Status != "ready" || list[3].Status != "canceled" || list[0].WorkspaceID != kocoa.ID {
-		t.Errorf("ListTasks lost a status or workspace: %+v", list)
+	if list[2].Status != "ready" || list[3].Status != "canceled" || list[0].ID != ids["Troisième"] {
+		t.Errorf("ListTasks lost a status or id: %+v", list)
 	}
 }
 

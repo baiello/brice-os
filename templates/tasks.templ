@@ -6,7 +6,7 @@ templ taskStatus(status string) {
 	<span class={ "status", status }>{ statusLabels[status] }</span>
 }
 
-templ taskSection(w store.Workspace, tasks []store.Task) {
+templ taskSection(w store.Workspace, tasks []store.TaskSummary) {
 	<section class="tasks" aria-labelledby="h-tasks">
 		<div class="tasks-head">
 			<h2 id="h-tasks">Tâches</h2>
@@ -27,7 +27,7 @@ templ taskSection(w store.Workspace, tasks []store.Task) {
 			<ul class="list" aria-labelledby="h-tasks">
 				for _, t := range tasks {
 					<li>
-						<a class={ "trow", templ.KV("off", t.Status == "canceled") } href={ templ.SafeURL(taskPath(t)) }>
+						<a class={ "trow", templ.KV("off", t.Status == "canceled") } href={ templ.SafeURL(workspacePath(w) + "/tasks/" + t.ID) }>
 							<span class="tx">
 								<span class="nm">{ t.Title }</span>
 							</span>
