@@ -405,6 +405,7 @@ func TestTheShellAssetsAreServed(t *testing.T) {
 
 	for path, contentType := range map[string]string{
 		"/static/shell.css":   "text/css",
+		"/static/theme.css":   "text/css",
 		"/static/shell.js":    "text/javascript",
 		"/static/favicon.svg": "image/svg+xml",
 	} {

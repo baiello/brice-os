@@ -1,0 +1,112 @@
+/* Brice OS — the one visual identity every page loads first: tokens, type and
+   the shared controls. Page stylesheets lay these out and never redefine them. */
+
+:root{
+  --ink:#2b2a27;
+  --ink-2:#5f5c55;
+  --ink-3:#716d64;
+  --line:#ebe8e2;
+  --line-2:#dcd8cf;
+  /* Resting field borders say where a field is, so they hold the 3:1
+     contrast of a user-interface component boundary on white. */
+  --field-line:#8f8a80;
+  --side:#f8f7f4;
+  --hover:#f1efea;
+  --row-hover:#faf9f6;
+  --blue:#2869d8;
+  --blue-ink:#1f52ad;
+  --blue-soft:#edf3fd;
+  --blue-line:#d3e1f8;
+  --red:#a32d22;
+  --red-soft:#fcefed;
+  --red-line:#e7b7b1;
+  --ring:0 0 0 3px rgba(40,105,216,.18);
+  --shadow-sm:0 1px 2px rgba(35,30,20,.05);
+  --shadow-card:0 1px 2px rgba(35,30,20,.04),0 2px 8px -2px rgba(35,30,20,.05);
+  --r:7px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,"Helvetica Neue","Liberation Sans",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:#fff;color:var(--ink);
+  font:14px/1.5 var(--font);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+ul{margin:0;padding:0;list-style:none}
+::selection{background:#d5e3fb}
+/* A focus ring that is always visible, on every interactive element. */
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
+[hidden]{display:none !important}
+
+/* ---------- buttons ---------- */
+.btn{
+  height:34px;padding:0 13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;
+  border:1px solid var(--line-2);border-radius:var(--r);background:#fff;color:var(--ink);
+  font-size:13.5px;font-weight:500;white-space:nowrap;box-shadow:var(--shadow-sm);
+  transition:background .12s,border-color .12s;
+}
+.btn:hover{background:var(--row-hover);border-color:#cfcac0}
+.btn .ic{display:flex;color:var(--ink-2)}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;box-shadow:0 1px 2px rgba(31,82,173,.25),inset 0 1px 0 rgba(255,255,255,.12)}
+.btn.primary .ic{color:#fff}
+.btn.primary:hover{background:#215bbd;border-color:#215bbd}
+.btn:focus-visible{outline:none;box-shadow:var(--ring);border-color:var(--blue)}
+/* A disabled button says so: greyed out, and no pointer promising something. */
+.btn:disabled,.btn.primary:disabled{background:#fff;color:var(--ink-3);border-color:var(--line);box-shadow:none;cursor:not-allowed}
+.icon-btn{
+  width:28px;height:28px;display:flex;align-items:center;justify-content:center;padding:0;
+  border:0;background:none;border-radius:6px;color:var(--ink-3);
+}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+
+/* ---------- fields ---------- */
+input[type=text],input[type=email],input[type=password],textarea{
+  display:block;width:100%;height:38px;padding:0 12px;
+  border:1px solid var(--field-line);border-radius:var(--r);background:#fff;
+  font-size:14.5px;box-shadow:var(--shadow-sm);transition:border-color .12s,box-shadow .12s;
+}
+textarea{height:168px;min-height:96px;padding:10px 12px;line-height:1.6;resize:vertical}
+input[type=text]:hover,input[type=email]:hover,input[type=password]:hover,textarea:hover{border-color:var(--ink-3)}
+input[type=text]:focus,input[type=email]:focus,input[type=password]:focus,textarea:focus{outline:none;border-color:var(--blue);box-shadow:var(--ring)}
+::placeholder{color:var(--ink-3);opacity:1}
+[aria-invalid=true]{border-color:var(--red)}
+.err{margin-top:6px;font-size:12.5px;color:var(--red)}
+.note{margin:8px 0 0;font-size:12.5px;color:var(--ink-3)}
+
+/* A segmented choice among a few values; the chosen one is lifted, not coloured. */
+.seg{display:inline-flex;max-width:100%;gap:2px;padding:3px;border-radius:9px;background:var(--hover);border:1px solid var(--line)}
+.seg label{
+  position:relative;flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:6px;min-width:108px;height:32px;padding:0 14px;
+  border-radius:6px;font-size:13.5px;color:var(--ink-2);cursor:pointer;
+}
+.seg input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.seg label:hover{color:var(--ink)}
+.seg label:has(input:checked){background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(35,30,20,.08),0 0 0 1px var(--line-2)}
+.seg label:has(input:focus-visible){box-shadow:var(--ring),0 0 0 1px var(--blue)}
+.seg .ic{display:flex;color:var(--ink-3)}
+.seg label:has(input:checked) .ic{color:var(--blue)}
+.bad .seg{border-color:var(--red)}
+
+/* ---------- surfaces and labels ---------- */
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-card)}
+.pill{
+  display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;
+  font-size:12px;white-space:nowrap;background:var(--hover);color:var(--ink-2);
+}
+.pill .ic{display:flex}
+/* A status is informational, never an action; its marker keeps it readable without colour. */
+.status{
+  display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px 0 7px;border-radius:999px;
+  font-size:12px;font-weight:500;white-space:nowrap;border:1px solid transparent;
+}
+.status::before{content:"";width:6px;height:6px;border-radius:50%;flex:0 0 6px}
+.status.ready{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue-ink)}
+.status.ready::before{background:var(--blue)}
+.status.draft{background:#f3f1ec;border-color:#e6e2da;color:var(--ink-2)}
+.status.draft::before{box-shadow:inset 0 0 0 1.5px #9a958b}
+.status.canceled{background:#fff;border-color:var(--line);color:var(--ink-3)}
+.status.canceled::before{width:7px;height:1.5px;border-radius:1px;background:#a8a39a;flex-basis:7px}

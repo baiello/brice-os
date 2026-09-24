@@ -16,6 +16,7 @@ templ shell(l Layout) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ l.Title } &middot; Brice OS</title>
 			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
+			<link rel="stylesheet" href="/static/theme.css"/>
 			<link rel="stylesheet" href="/static/shell.css"/>
 			<script src="/static/shell.js" defer></script>
 		</head>
@@ -82,7 +83,7 @@ templ Directory(l Layout) {
 					<span class="btxt">Nouvel espace</span>
 				</a>
 			</div>
-			<div class="body">
+			<div class="body flush">
 				if len(l.Workspaces) == 0 {
 					<div class="empty">
 						<div class="eic">
@@ -121,7 +122,7 @@ templ Directory(l Layout) {
 	}
 }
 
-templ WorkspacePage(l Layout, w store.Workspace) {
+templ WorkspacePage(l Layout, w store.Workspace, tasks []store.Task) {
 	@shell(l) {
 		<div class="view">
 			<div class="head">
@@ -144,52 +145,63 @@ templ WorkspacePage(l Layout, w store.Workspace) {
 					<span class="btxt">Modifier</span>
 				</a>
 			</div>
-			<div class="body">
+			<div class="body flush">
 				if w.Description != "" || w.UserRoleContext != "" {
 					<div class="context">
-						if w.Description != "" {
-							<section class="row" aria-labelledby="h-desc">
-								<h2 class="row-label" id="h-desc">Description de l’espace</h2>
-								<p>{ w.Description }</p>
-							</section>
-						}
-						if w.UserRoleContext != "" {
-							<section class="row" aria-labelledby="h-role">
-								<h2 class="row-label" id="h-role">Mon rôle dans cet espace</h2>
-								<p>{ w.UserRoleContext }</p>
-							</section>
-						}
+						@readField("h-desc", "Description de l’espace", w.Description, false)
+						@readField("h-role", "Mon rôle dans cet espace", w.UserRoleContext, false)
 					</div>
 				}
+				@taskSection(w, tasks)
 			</div>
 		</div>
 	}
 }
 
+// readField shows a stored text as written; an empty one is either skipped or
+// said to be empty.
+templ readField(id, label, text string, always bool) {
+	if text != "" || always {
+		<section class="row" aria-labelledby={ id }>
+			<h2 class="row-label" id={ id }>{ label }</h2>
+			if text != "" {
+				<p>{ text }</p>
+			} else {
+				<p class="unset">Non renseigné</p>
+			}
+		</section>
+	}
+}
+
+templ backLink(back link) {
+	<a class="back" href={ templ.SafeURL(back.Href) } aria-label={ "Retour à " + back.Label }>
+		<span class="ic">
+			@icon("left", 12)
+		</span>
+		<span class="t">{ back.Label }</span>
+	</a>
+}
+
 // formPage is the frame of a dedicated form page: the link back to where the
-// form was opened from, the title, and submit / Annuler.
-templ formPage(l Layout, title, action, submit string, rows bool) {
+// form was opened from, the title, and submit / Annuler. Its layout is
+// "stacked", labels above, or "rows", labels beside.
+templ formPage(l Layout, back link, title, action, submit, layout string) {
 	@shell(l) {
 		<form method="post" action={ templ.SafeURL(action) } class="view" novalidate aria-labelledby="form-title">
 			<input type="hidden" name="_csrf" value={ l.CSRFToken }/>
 			<div class="head">
 				@menuBtn()
 				<div class="ht">
-					<a class="back" href={ templ.SafeURL(l.origin()) } aria-label={ "Retour à " + l.currentName() }>
-						<span class="ic">
-							@icon("left", 12)
-						</span>
-						<span class="t">{ l.currentName() }</span>
-					</a>
+					@backLink(back)
 					<h1 id="form-title">{ title }</h1>
 				</div>
 			</div>
 			<div class="body">
-				<div class={ "formwrap", templ.KV("rows", rows), templ.KV("create", !rows) }>
+				<div class={ "formwrap", layout }>
 					{ children... }
 					<div class="actions">
 						<button type="submit" class="btn primary">{ submit }</button>
-						<a class="btn" href={ templ.SafeURL(l.origin()) }>Annuler</a>
+						<a class="btn" href={ templ.SafeURL(back.Href) }>Annuler</a>
 					</div>
 				</div>
 			</div>
@@ -227,7 +239,7 @@ templ nameInput(f WorkspaceForm, focus bool) {
 
 // CreatePage focuses the first field in error, or the first type.
 templ CreatePage(l Layout, f WorkspaceForm) {
-	@formPage(l, "Créer un espace", "/workspaces", "Créer", false) {
+	@formPage(l, link{l.origin(), l.currentName()}, "Créer un espace", "/workspaces", "Créer", "stacked") {
 		if l.Current != nil {
 			<input type="hidden" name="from" value={ l.Current.ID }/>
 		}
@@ -238,7 +250,7 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 			}
 		>
 			<legend>Type</legend>
-			<div class="types">
+			<div class="seg">
 				for i, t := range store.WorkspaceTypes {
 					<label>
 						<input
@@ -323,7 +335,7 @@ templ textArea(field, value, err, placeholder string, focus bool) {
 
 // EditPage focuses the first field in error, or the name.
 templ EditPage(l Layout, f WorkspaceForm) {
-	@formPage(l, "Modifier l’espace", workspacePath(*l.Current)+"/edit", "Enregistrer", true) {
+	@formPage(l, link{l.origin(), l.currentName()}, "Modifier l’espace", workspacePath(*l.Current)+"/edit", "Enregistrer", "rows") {
 		@row("name", "Nom", "", f.NameError != "") {
 			@nameInput(f, f.NameError != "" || f.DescriptionError == "" && f.UserRoleContextError == "")
 		}

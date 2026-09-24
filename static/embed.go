@@ -2,6 +2,9 @@ package static
 
 import _ "embed"
 
+//go:embed theme.css
+var ThemeCSS []byte
+
 //go:embed app.css
 var AppCSS []byte
 

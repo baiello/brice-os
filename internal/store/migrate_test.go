@@ -17,7 +17,7 @@ import (
 
 // allVersions is spelled out rather than counted from the embedded files: a
 // migration that is added, or lost, has to be a deliberate edit here.
-var allVersions = []int64{1, 2, 3, 4, 5}
+var allVersions = []int64{1, 2, 3, 4, 5, 6}
 
 func TestMigrateUpCreatesTheAccountTable(t *testing.T) {
 	db := migratedDB(t)
@@ -84,7 +84,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 			t.Fatalf("MigrateDown: %v", err)
 		}
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task"} {
 		if tableExists(t, db, table) {
 			t.Errorf("the %s table survived the rollback", table)
 		}
@@ -96,7 +96,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 	if err := db.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp after the rollback: %v", err)
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task"} {
 		if !tableExists(t, db, table) {
 			t.Errorf("the %s table was not re-created", table)
 		}
@@ -164,7 +164,7 @@ func TestMigrateSourceThrottleKeepsTheDataAndTheGlobalBalance(t *testing.T) {
 	}
 	execSQL(t, db, "UPDATE login_throttle SET tokens = 2")
 
-	if err := db.MigrateUp(ctx); err != nil {
+	if err := db.migrateUp(ctx, embeddedUpTo(t, "0001_account.sql", "0002_auth.sql", "0003_workspace.sql", "0004_workspace_context.sql", "0005_login_source_throttle.sql")); err != nil {
 		t.Fatalf("MigrateUp: %v", err)
 	}
 	if got := globalTokens(t, db); got != 2 {
