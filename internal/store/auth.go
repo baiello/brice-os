@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"net/netip"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -22,10 +24,23 @@ const (
 	// oldest is pruned, which revokes the cookie that carried it.
 	MaxSessionsPerAccount = 20
 
-	// LoginBurst and LoginRefill are the token bucket every sign-in attempt
-	// spends from, before any password is hashed.
-	LoginBurst  = 5
-	LoginRefill = 12 * time.Second
+	// LoginSourceBurst and LoginSourceRefill are the bucket each source spends
+	// from; LoginGlobalBurst and LoginGlobalRefill bound the hashing every
+	// source shares, across containers. A cost-12 comparison takes about
+	// 0.23 s of one local core, so the global rate is under an eighth of it.
+	LoginSourceBurst  = 5
+	LoginSourceRefill = 12 * time.Second
+	LoginGlobalBurst  = 10
+	LoginGlobalRefill = 2 * time.Second
+
+	// MaxLoginSources bounds the source rows. A source is kept sourceTTL after
+	// its last admitted attempt, longer than an empty bucket takes to refill,
+	// so forgetting it grants nothing.
+	MaxLoginSources = 4096
+	sourceTTL       = 10 * time.Minute
+	expiredBatch    = 64
+	quotaTimeout    = time.Second
+	lockTimeout     = "250ms"
 
 	accountID   = 1
 	tokenBytes  = 32
@@ -81,43 +96,152 @@ func (db *DB) Authenticate(ctx context.Context, email string, password []byte) (
 	return id, nil
 }
 
-// AllowLoginAttempt spends one token from the global bucket. It returns how
-// long to wait when there is none left, and an error when the bucket cannot be
+// AllowLoginAttempt spends one token from the source's bucket and one from the
+// global bucket, both or neither, before any password is hashed. It returns how
+// long to wait when either is empty, and an error when the buckets cannot be
 // read — which the caller treats as a refusal.
-func (db *DB) AllowLoginAttempt(ctx context.Context) (bool, time.Duration, error) {
-	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+func (db *DB) AllowLoginAttempt(ctx context.Context, source netip.Prefix) (bool, time.Duration, error) {
+	if !LoginSource(source) {
+		return false, 0, errors.New("the sign-in source is not a masked /32 or /64")
+	}
+
+	// A queue of attempts waits on one row: better to refuse quickly than to
+	// hold a connection of the small pool for the general timeout.
+	ctx, cancel := context.WithTimeout(ctx, quotaTimeout)
 	defer cancel()
 
-	// Refill and spend in one statement: concurrent attempts queue on the row
-	// and re-test the bucket, so the burst holds across containers.
-	const spend = `UPDATE login_throttle
-		SET tokens = least($1::numeric, tokens + extract(epoch FROM (now() - updated_at)) / $2::numeric) - 1,
-		    updated_at = now()
-		WHERE id = 1
-		  AND least($1::numeric, tokens + extract(epoch FROM (now() - updated_at)) / $2::numeric) >= 1
-		RETURNING tokens`
+	tx, err := db.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return false, 0, db.fail("reading the sign-in throttle", err)
+	}
+	defer tx.Rollback(ctx)
 
-	refill := LoginRefill.Seconds()
+	allowed, wait, err := spendLoginTokens(ctx, tx, source)
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.As(err, &pgErr) && pgErr.Code == "55P03":
+		// Another attempt holds the throttle: this one is refused, not failed.
+		return false, time.Second, nil
+	case err != nil:
+		return false, 0, db.fail("reading the sign-in throttle", err)
+	}
 
-	var left float64
-	switch err := db.pool.QueryRow(ctx, spend, LoginBurst, refill).Scan(&left); {
-	case err == nil:
-		return true, 0, nil
-	case !errors.Is(err, pgx.ErrNoRows):
+	if err := tx.Commit(ctx); err != nil {
 		return false, 0, db.fail("spending a sign-in attempt", err)
 	}
 
-	const wait = `SELECT greatest(0, (1 - least($1::numeric, tokens + extract(epoch FROM (now() - updated_at)) / $2::numeric)) * $2::numeric)
-		FROM login_throttle WHERE id = 1`
+	return allowed, wait, nil
+}
 
-	var seconds float64
-	if err := db.pool.QueryRow(ctx, wait, LoginBurst, refill).Scan(&seconds); err != nil {
-		// The bucket row is missing or unreadable: refuse, and ask for a full
-		// period rather than inviting an immediate retry.
-		return false, LoginRefill, nil
+// spendLoginTokens decides under the global row lock, which every writer of
+// either table takes first: refill, cleanup, count and insert are serialised
+// across containers, and no two transactions lock in different orders.
+func spendLoginTokens(ctx context.Context, tx pgx.Tx, source netip.Prefix) (bool, time.Duration, error) {
+	if _, err := tx.Exec(ctx, "SELECT set_config('lock_timeout', $1, true)", lockTimeout); err != nil {
+		return false, 0, err
 	}
 
-	return false, time.Duration(math.Ceil(seconds*float64(time.Second/time.Millisecond))) * time.Millisecond, nil
+	var global bucket
+	if err := tx.QueryRow(ctx, "SELECT tokens, updated_at FROM login_throttle WHERE id = 1 FOR UPDATE").
+		Scan(&global.tokens, &global.at); err != nil {
+		return false, 0, err
+	}
+
+	// The clock is read once the lock is held: the transaction clock would be
+	// as old as the wait.
+	var now time.Time
+	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+		return false, 0, err
+	}
+
+	key := source.String()
+
+	const cleanup = `DELETE FROM login_source_throttle
+		WHERE source IN (SELECT source FROM login_source_throttle WHERE expires_at <= $1 ORDER BY expires_at LIMIT $2)
+		   OR (source = $3::cidr AND expires_at <= $1)`
+	if _, err := tx.Exec(ctx, cleanup, now, expiredBatch, key); err != nil {
+		return false, 0, err
+	}
+
+	own := bucket{tokens: LoginSourceBurst, at: now}
+	switch err := tx.QueryRow(ctx, "SELECT tokens, updated_at FROM login_source_throttle WHERE source = $1::cidr", key).
+		Scan(&own.tokens, &own.at); {
+	case errors.Is(err, pgx.ErrNoRows):
+		var stored int
+		var earliest *time.Time
+		if err := tx.QueryRow(ctx, "SELECT count(*), min(expires_at) FROM login_source_throttle").Scan(&stored, &earliest); err != nil {
+			return false, 0, err
+		}
+		if stored >= MaxLoginSources {
+			wait := sourceTTL
+			if earliest != nil {
+				wait = min(sourceTTL, max(time.Second, earliest.Sub(now)))
+			}
+
+			return false, wait, nil
+		}
+	case err != nil:
+		return false, 0, err
+	default:
+		own.refill(now, LoginSourceBurst, LoginSourceRefill)
+		if own.tokens < 1 {
+			return false, own.wait(now, LoginSourceRefill), nil
+		}
+	}
+
+	global.refill(now, LoginGlobalBurst, LoginGlobalRefill)
+	if global.tokens < 1 {
+		return false, global.wait(now, LoginGlobalRefill), nil
+	}
+
+	if _, err := tx.Exec(ctx, "UPDATE login_throttle SET tokens = $1, updated_at = $2 WHERE id = 1",
+		global.tokens-1, global.at); err != nil {
+		return false, 0, err
+	}
+
+	const upsert = `INSERT INTO login_source_throttle (source, tokens, updated_at, expires_at)
+		VALUES ($1::cidr, $2, $3, $4)
+		ON CONFLICT (source) DO UPDATE SET tokens = excluded.tokens, updated_at = excluded.updated_at, expires_at = excluded.expires_at`
+	if _, err := tx.Exec(ctx, upsert, key, own.tokens-1, own.at, own.at.Add(sourceTTL)); err != nil {
+		return false, 0, err
+	}
+
+	return true, 0, nil
+}
+
+// LoginSource reports whether a prefix is a key the source throttle accepts:
+// one IPv4 address, or one IPv6 /64.
+func LoginSource(source netip.Prefix) bool {
+	switch {
+	case !source.IsValid() || source != source.Masked():
+		return false
+	case source.Addr().Is4():
+		return source.Bits() == 32
+	default:
+		return !source.Addr().Is4In6() && source.Addr().Zone() == "" && source.Bits() == 64
+	}
+}
+
+type bucket struct {
+	tokens float64
+	at     time.Time
+}
+
+// refill brings the bucket to now. A clock that went back refills nothing,
+// and the stored time never moves backwards.
+func (b *bucket) refill(now time.Time, burst int, period time.Duration) {
+	if now.After(b.at) {
+		b.tokens = min(float64(burst), b.tokens+now.Sub(b.at).Seconds()/period.Seconds())
+		b.at = now
+	}
+}
+
+// wait counts from the stored time, which a clock that went back leaves ahead
+// of now: refilling only starts once now reaches it.
+func (b bucket) wait(now time.Time, period time.Duration) time.Duration {
+	seconds := max(0, b.at.Sub(now).Seconds()) + max(0, (1-b.tokens)*period.Seconds())
+
+	return time.Duration(math.Ceil(seconds*1000)) * time.Millisecond
 }
 
 // ReplaceSession opens a session and revokes the token the caller arrived
