@@ -15,7 +15,7 @@ import (
 
 const emailKey = "email"
 
-// signedIn guards every workspace route: forms must come from this site with
+// signedIn guards every workspace and task route: forms must come from this site with
 // the CSRF token, and every request needs a live session.
 func (s *server) signedIn(c fiber.Ctx) error {
 	private(c)
@@ -62,7 +62,12 @@ func (s *server) showWorkspace(c fiber.Ctx) error {
 		return err
 	}
 
-	return s.render(c, fiber.StatusOK, templates.WorkspacePage(l, *w))
+	tasks, err := s.db.ListTasks(c.Context(), w.ID)
+	if err != nil {
+		return internalError("listing the tasks", err)
+	}
+
+	return s.render(c, fiber.StatusOK, templates.WorkspacePage(l, *w, tasks))
 }
 
 func (s *server) newWorkspace(c fiber.Ctx) error {
@@ -140,16 +145,21 @@ func (s *server) updateWorkspace(c fiber.Ctx) error {
 }
 
 func nameError(raw string, err error) string {
+	return lineError(raw, err, store.MaxWorkspaceName, templates.ErrorNameMissing, templates.ErrorNameTooLong, templates.ErrorNameInvalid)
+}
+
+// lineError words why a single-line field was refused.
+func lineError(raw string, err error, max int, missing, tooLong, invalid string) string {
 	switch {
 	case err == nil:
 		return ""
 	case strings.TrimSpace(raw) == "":
-		return templates.ErrorNameMissing
-	case utf8.RuneCountInString(strings.TrimSpace(raw)) > store.MaxWorkspaceName:
-		return templates.ErrorNameTooLong
+		return missing
+	case utf8.RuneCountInString(strings.TrimSpace(raw)) > max:
+		return tooLong
 	}
 
-	return templates.ErrorNameInvalid
+	return invalid
 }
 
 func textError(err error) string {

@@ -67,6 +67,9 @@ var iconPaths = map[string]string{
 	"logout":  `<path d="M6.4 2.8H3.2v10.4h3.2"/><path d="M10.2 5.2 13 8l-2.8 2.8M13 8H6.6"/>`,
 }
 
+// link is where a back link and Annuler lead, and what the back link says.
+type link struct{ Href, Label string }
+
 func workspacePath(w store.Workspace) string { return "/workspaces/" + w.ID }
 
 func (l Layout) currentName() string {

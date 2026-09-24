@@ -45,15 +45,22 @@ const workspaceColumns = "id::text, name, type, description, user_role_context"
 
 // NormalizeWorkspaceName trims a name and checks it can be stored.
 func NormalizeWorkspaceName(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxWorkspaceName {
-		return "", ErrWorkspaceName
-	}
-	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+	name, ok := normalizeLine(raw, MaxWorkspaceName)
+	if !ok {
 		return "", ErrWorkspaceName
 	}
 
 	return name, nil
+}
+
+// normalizeLine trims a single line of 1 to max characters, refusing control characters.
+func normalizeLine(raw string, max int) (string, bool) {
+	line := strings.TrimSpace(raw)
+	if line == "" || !utf8.ValidString(line) || utf8.RuneCountInString(line) > max {
+		return "", false
+	}
+
+	return line, strings.IndexFunc(line, unicode.IsControl) < 0
 }
 
 // NormalizeWorkspaceText unifies line endings, trims, and allows only \n and \t as control characters.

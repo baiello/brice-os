@@ -8,9 +8,10 @@ templ Login(page LoginPage) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ page.Title } &middot; Brice OS</title>
 			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
+			<link rel="stylesheet" href="/static/theme.css"/>
 			<link rel="stylesheet" href="/static/app.css"/>
 		</head>
-		<body>
+		<body class="auth">
 			<main class="card">
 				<h1 id="signin">{ page.Heading }</h1>
 				<form method="post" action="/login" class="group" aria-labelledby="signin">
@@ -26,7 +27,7 @@ templ Login(page LoginPage) {
 						<label for="password">{ page.PasswordLabel }</label>
 						<input id="password" name="password" type="password" autocomplete="current-password" required/>
 					</div>
-					<button type="submit" class="btn">{ page.SubmitLabel }</button>
+					<button type="submit" class="btn primary">{ page.SubmitLabel }</button>
 				</form>
 			</main>
 		</body>

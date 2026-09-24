@@ -1,0 +1,166 @@
+package templates
+
+import "github.com/baiello/brice-os/internal/store"
+
+templ taskStatus(status string) {
+	<span class={ "status", status }>{ statusLabels[status] }</span>
+}
+
+templ taskSection(w store.Workspace, tasks []store.Task) {
+	<section class="tasks" aria-labelledby="h-tasks">
+		<div class="tasks-head">
+			<h2 id="h-tasks">Tâches</h2>
+			<a class="btn primary" href={ templ.SafeURL(workspacePath(w) + "/tasks/new") } aria-label="Nouvelle tâche">
+				<span class="ic">
+					@icon("plus", 14)
+				</span>
+				<span class="btxt">Nouvelle tâche</span>
+			</a>
+		</div>
+		if len(tasks) == 0 {
+			<div class="tasks-empty">
+				<p>Aucune tâche dans cet espace pour l’instant.</p>
+				<p class="hint">Les tâches créées ici apparaîtront dans cette liste.</p>
+			</div>
+		} else {
+			<div class="lhead thead" aria-hidden="true"><span>Tâche</span><span>Statut</span><span></span></div>
+			<ul class="list" aria-labelledby="h-tasks">
+				for _, t := range tasks {
+					<li>
+						<a class={ "trow", templ.KV("off", t.Status == "canceled") } href={ templ.SafeURL(taskPath(t)) }>
+							<span class="tx">
+								<span class="nm">{ t.Title }</span>
+							</span>
+							<span class="ty">{ statusLabels[t.Status] }</span>
+							<span class="go">
+								@icon("right", 14)
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ TaskPage(l Layout, t store.Task) {
+	@shell(l) {
+		<div class={ "view", templ.KV("is-canceled", t.Status == "canceled") }>
+			<div class="head">
+				@menuBtn()
+				<div class="ht">
+					@backLink(link{workspacePath(*l.Current), l.Current.Name})
+					<h1>{ t.Title }</h1>
+					<div class="sub">
+						@taskStatus(t.Status)
+					</div>
+				</div>
+				<a class="btn" href={ templ.SafeURL(taskPath(t) + "/edit") } aria-label="Modifier la tâche">
+					<span class="ic">
+						@icon("edit", 14)
+					</span>
+					<span class="btxt">Modifier</span>
+				</a>
+			</div>
+			<div class="body">
+				<div class="context lead">
+					@readField("h-context", "Contexte", t.Context, true)
+					@readField("h-instr", "Consigne", t.Instruction, true)
+					@readField("h-result", "Résultat attendu", t.ExpectedResult, true)
+				</div>
+			</div>
+		</div>
+	}
+}
+
+// TaskCreatePage focuses the first field in error, or the title.
+templ TaskCreatePage(l Layout, f TaskForm) {
+	@formPage(l, link{workspacePath(*l.Current), l.Current.Name}, "Nouvelle tâche", workspacePath(*l.Current)+"/tasks", "Créer", "stacked") {
+		@titleField(f, f.TitleError != "" || f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
+		@taskTexts(f, f.TitleError == "")
+	}
+}
+
+// TaskEditPage focuses the first field in error, or the title.
+templ TaskEditPage(l Layout, t store.Task, f TaskForm) {
+	@formPage(l, link{taskPath(t), t.Title}, "Modifier la tâche", taskPath(t)+"/edit", "Enregistrer", "stacked") {
+		@titleField(f, f.TitleError != "" || f.StatusError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
+		@statusField(f, f.TitleError == "" && f.StatusError != "")
+		@taskTexts(f, f.TitleError == "" && f.StatusError == "")
+	}
+}
+
+templ titleField(f TaskForm, focus bool) {
+	<div class={ "fr", templ.KV("bad", f.TitleError != "") }>
+		<div class="fh">
+			<label class="l" for="title">Titre</label>
+		</div>
+		<input
+			class="title"
+			type="text"
+			id="title"
+			name="title"
+			value={ f.Title }
+			autocomplete="off"
+			placeholder="Ex. : Préparer la synthèse du point mensuel"
+			required
+			if focus {
+				autofocus
+			}
+			if f.TitleError != "" {
+				aria-invalid="true"
+				aria-describedby="title-err"
+			}
+		/>
+		if f.TitleError != "" {
+			<div class="err" id="title-err">{ f.TitleError }</div>
+		}
+	</div>
+}
+
+// statusField only labels the task: no status starts anything.
+templ statusField(f TaskForm, focus bool) {
+	<fieldset
+		class={ "fr", templ.KV("bad", f.StatusError != "") }
+		if f.StatusError != "" {
+			aria-describedby="status-note status-err"
+		} else {
+			aria-describedby="status-note"
+		}
+	>
+		<legend>Statut</legend>
+		<div class="seg">
+			for i, s := range store.TaskStatuses {
+				<label>
+					<input
+						type="radio"
+						name="status"
+						value={ s }
+						checked?={ f.Status == s }
+						required
+						if i == 0 && focus {
+							autofocus
+						}
+						if f.StatusError != "" {
+							aria-invalid="true"
+						}
+					/>
+					{ statusLabels[s] }
+				</label>
+			}
+		</div>
+		<p class="note" id="status-note">Aucune exécution ne démarre.</p>
+		if f.StatusError != "" {
+			<div class="err" id="status-err">{ f.StatusError }</div>
+		}
+	</fieldset>
+}
+
+// taskTexts may take the focus only when every field before them is valid.
+templ taskTexts(f TaskForm, before bool) {
+	<div class="ctx lead">
+		@stackedTextField("context", "Contexte", "La situation, l’historique ou les éléments utiles à connaître.", f.Context, f.ContextError, before && f.ContextError != "")
+		@stackedTextField("instruction", "Consigne", "Ce qu’il faut faire, concrètement.", f.Instruction, f.InstructionError, before && f.ContextError == "" && f.InstructionError != "")
+		@stackedTextField("expected_result", "Résultat attendu", "À quoi ressemble le résultat une fois terminé.", f.ExpectedResult, f.ExpectedResultError, before && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError != "")
+	</div>
+}

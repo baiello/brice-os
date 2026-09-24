@@ -61,7 +61,15 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	app.Get("/workspaces/:id", s.signedIn, s.showWorkspace)
 	app.Get("/workspaces/:id/edit", s.signedIn, s.editWorkspace)
 	app.Post("/workspaces/:id/edit", s.signedIn, s.updateWorkspace)
+	app.Get("/workspaces/:id/tasks/new", s.signedIn, s.newTask)
+	app.Post("/workspaces/:id/tasks", s.signedIn, s.createTask)
+	app.Get("/workspaces/:id/tasks/:task", s.signedIn, s.showTask)
+	app.Get("/workspaces/:id/tasks/:task/edit", s.signedIn, s.editTask)
+	app.Post("/workspaces/:id/tasks/:task/edit", s.signedIn, s.updateTask)
 
+	app.Get("/static/theme.css", func(c fiber.Ctx) error {
+		return send(c, "text/css; charset=utf-8", static.ThemeCSS)
+	})
 	app.Get("/static/app.css", func(c fiber.Ctx) error {
 		return send(c, "text/css; charset=utf-8", static.AppCSS)
 	})
@@ -87,12 +95,25 @@ const (
 // maxWorkspaceBodyBytes fits a name and two texts of 2000 emojis, URL-encoded.
 const maxWorkspaceBodyBytes = 64 << 10
 
-var workspaceFormTarget = regexp.MustCompile(`^/workspaces(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/edit)?$`)
+// maxTaskBodyBytes fits a title and three texts of 2000 emojis, URL-encoded.
+const maxTaskBodyBytes = 96 << 10
 
-// requestLimits lets only a workspace create or edit post exceed maxBodyBytes; it authorizes nothing.
+const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
+
+// workspaceFormTarget is the workspace create and edit posts.
+var workspaceFormTarget = regexp.MustCompile(`^/workspaces(/` + uuidPattern + `/edit)?$`)
+
+// taskFormTarget is the task create and edit posts.
+var taskFormTarget = regexp.MustCompile(`^/workspaces/` + uuidPattern + `/tasks(/` + uuidPattern + `/edit)?$`)
+
+// requestLimits lets only a workspace or task create or edit post exceed maxBodyBytes; it authorizes nothing.
 // Its zero timeouts keep the server's.
 func requestLimits(h *fasthttp.RequestHeader) fasthttp.RequestConfig {
-	if h.IsPost() && workspaceFormTarget.Match(h.RequestURI()) {
+	switch {
+	case !h.IsPost():
+	case taskFormTarget.Match(h.RequestURI()):
+		return fasthttp.RequestConfig{MaxRequestBodySize: maxTaskBodyBytes}
+	case workspaceFormTarget.Match(h.RequestURI()):
 		return fasthttp.RequestConfig{MaxRequestBodySize: maxWorkspaceBodyBytes}
 	}
 
