@@ -103,7 +103,7 @@ templ Directory(l Layout) {
 					<ul class="list" aria-label="Espaces">
 						for _, w := range l.Workspaces {
 							<li>
-								<a class="srow" href={ templ.SafeURL(workspacePath(w)) }>
+								<a class="srow" href={ templ.SafeURL(summaryPath(w)) }>
 									<span class="ic">
 										@icon(typeIcons[w.Type], 15)
 									</span>
@@ -277,8 +277,8 @@ templ CreatePage(l Layout, f WorkspaceForm) {
 		</fieldset>
 		@nameField(f, f.TypeError == "" && f.NameError != "")
 		<div class="ctx">
-			@stackedTextField("description", "Description de l’espace", "Ex. : cabinet de conseil de 12 personnes, spécialisé en stratégie industrielle.", f.Description, f.DescriptionError, f.TypeError == "" && f.NameError == "" && f.DescriptionError != "")
-			@stackedTextField("user_role_context", "Mon rôle dans cet espace", "Ex. : je pilote les missions et la relation client.", f.UserRoleContext, f.UserRoleContextError, f.TypeError == "" && f.NameError == "" && f.DescriptionError == "" && f.UserRoleContextError != "")
+			@stackedTextField("description", "Description de l’espace", textHint, "Ex. : cabinet de conseil de 12 personnes, spécialisé en stratégie industrielle.", f.Description, f.DescriptionError, f.TypeError == "" && f.NameError == "" && f.DescriptionError != "")
+			@stackedTextField("user_role_context", "Mon rôle dans cet espace", textHint, "Ex. : je pilote les missions et la relation client.", f.UserRoleContext, f.UserRoleContextError, f.TypeError == "" && f.NameError == "" && f.DescriptionError == "" && f.UserRoleContextError != "")
 		</div>
 	}
 }
@@ -304,11 +304,11 @@ templ textField(field, label, value, err string, focus bool) {
 }
 
 // stackedTextField is textField for the create form, label above.
-templ stackedTextField(field, label, placeholder, value, err string, focus bool) {
+templ stackedTextField(field, label, hint, placeholder, value, err string, focus bool) {
 	<div class={ "fr", templ.KV("bad", err != "") }>
 		<div class="fh">
 			<label class="l" for={ field }>{ label }</label>
-			<span class="opt" id={ field + "-hint" }>{ textHint }</span>
+			<span class="opt" id={ field + "-hint" }>{ hint }</span>
 		</div>
 		@textArea(field, value, err, placeholder, focus)
 	</div>

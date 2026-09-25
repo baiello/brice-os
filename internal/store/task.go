@@ -19,9 +19,10 @@ const MaxTaskTitle = 200
 var TaskStatuses = []string{"draft", "ready", "canceled"}
 
 var (
-	ErrTaskTitle    = fmt.Errorf("the task title must be 1 to %d characters", MaxTaskTitle)
-	ErrTaskStatus   = errors.New("the task status must be draft, ready or canceled")
-	ErrTaskNotFound = errors.New("no task has this id in this workspace")
+	ErrTaskTitle      = fmt.Errorf("the task title must be 1 to %d characters", MaxTaskTitle)
+	ErrTaskStatus     = errors.New("the task status must be draft, ready or canceled")
+	ErrTaskNotFound   = errors.New("no task has this id in this workspace")
+	ErrTaskIncomplete = errors.New("a ready task needs a context, an instruction and an expected result")
 )
 
 // Task is a piece of work that belongs to one workspace, and maybe to one of
@@ -136,6 +137,9 @@ func (db *DB) UpdateTask(ctx context.Context, workspaceID, id, title, taskContex
 	}
 	if !slices.Contains(TaskStatuses, status) {
 		return Task{}, ErrTaskStatus
+	}
+	if status == "ready" && (taskContext == "" || instruction == "" || expectedResult == "") {
+		return Task{}, ErrTaskIncomplete
 	}
 	project, err := projectKey(projectID)
 	if err != nil {

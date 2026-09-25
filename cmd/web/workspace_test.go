@@ -226,6 +226,10 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatalf("GET / = %d, want 200", res.StatusCode)
 	}
 	assertContains(t, "the directory", body, `href="`+kocoa+`"`, `href="`+valeur+`"`, "Entreprise")
+	if contexte, k, v := strings.Index(body, ">Contexte</span>"), strings.Index(body, `href="`+kocoa+`"`), strings.Index(body, `href="`+valeur+`"`); contexte < 0 || k < contexte || v < k {
+		t.Error("the directory does not list personal, then company, then client")
+	}
+	assertOmits(t, "the directory", body, "Mes\nprojets")
 
 	res, body = b.get(kocoa + "/edit")
 	if res.StatusCode != http.StatusOK {

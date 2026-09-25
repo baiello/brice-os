@@ -189,8 +189,12 @@ func TestMigrateSourceThrottleKeepsTheDataAndTheGlobalBalance(t *testing.T) {
 	if got := sessionCount(t, db); got != 1 {
 		t.Errorf("%d sessions after the rollback, want 1", got)
 	}
-	if workspaces, err := db.ListWorkspaces(ctx); err != nil || len(workspaces) != 1 || workspaces[0].Description != "A description" {
-		t.Errorf("workspaces after the rollback = %+v, %v, want the one created", workspaces, err)
+	workspaces, err := db.ListWorkspaces(ctx)
+	if err != nil || len(workspaces) != 1 {
+		t.Fatalf("workspaces after the rollback = %+v, %v, want the one created", workspaces, err)
+	}
+	if w, err := db.Workspace(ctx, workspaces[0].ID); err != nil || w.Description != "A description" {
+		t.Errorf("workspace after the rollback = %+v, %v, want its description kept", w, err)
 	}
 }
 

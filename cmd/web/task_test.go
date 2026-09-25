@@ -106,9 +106,16 @@ func TestTaskLifecycle(t *testing.T) {
 		"<title>Nouvelle tâche &middot; Brice OS</title>", `<h1 id="form-title">Nouvelle tâche</h1>`,
 		`<form method="post" action="`+kocoa+`/tasks"`, `name="_csrf" value="`+b.cookies["__Host-csrf"]+`"`,
 		`name="title"`, `name="context"`, `name="instruction"`, `name="expected_result"`, "Contexte", "Consigne", "Résultat attendu",
-		"Facultatif · 2 000 caractères max.", ">Créer</button>", `href="`+kocoa+`">Annuler</a>`,
-		`aria-label="Retour à Kocoa"`, ">Espaces</span>")
-	assertOmits(t, "the task creation page", body, `name="status"`, "Brouillon", "maxlength", "avec le contexte utile")
+		">Créer</button>", `href="`+kocoa+`">Annuler</a>`,
+		`aria-label="Retour à Kocoa"`, ">Espaces</span>", `<span class="opt">Facultatif</span>`)
+	// readyHints are the hints of the three texts a ready task requires.
+	readyHints := []string{
+		`id="context-hint">Requis pour Prête · 2 000 caractères max.</span>`,
+		`id="instruction-hint">Requis pour Prête · 2 000 caractères max.</span>`,
+		`id="expected_result-hint">Requis pour Prête · 2 000 caractères max.</span>`,
+	}
+	assertContains(t, "the task creation page", body, readyHints...)
+	assertOmits(t, "the task creation page", body, `name="status"`, "Brouillon", "maxlength", "avec le contexte utile", "Facultatif · 2 000 caractères max.")
 	assertOrder(t, "the task creation page", body, `id="title"`, `id="context"`, `id="instruction"`, `id="expected_result"`)
 	if n := strings.Count(body, "autofocus"); n != 1 || !regexp.MustCompile(`id="title"[^>]*autofocus`).MatchString(body) {
 		t.Errorf("the task creation page has %d autofocus, want only on the title", n)
@@ -136,8 +143,10 @@ func TestTaskLifecycle(t *testing.T) {
 	assertContains(t, "the task edit page", body,
 		"<title>Modifier la tâche &middot; Brice OS</title>", `<form method="post" action="`+draft+`/edit"`,
 		`value="Relire la proposition"`, `value="draft" checked`, `value="ready"`, `value="canceled"`,
-		"Brouillon", "Prête", "Annulée", "Aucune exécution ne démarre.",
+		"Brouillon", "Prête", "Annulée", "Prête exige un titre, un contexte, une consigne et un résultat attendu. Aucune exécution ne démarre.",
 		">Enregistrer</button>", `href="`+draft+`">Annuler</a>`, `aria-label="Retour à Relire la proposition"`)
+	assertContains(t, "the task edit page", body, readyHints...)
+	assertOmits(t, "the task edit page", body, "Facultatif · 2 000 caractères max.")
 	if n := strings.Count(body, `name="status"`); n != 3 {
 		t.Errorf("the task edit page offers %d statuses, want 3", n)
 	}
@@ -146,7 +155,7 @@ func TestTaskLifecycle(t *testing.T) {
 	}
 	assertOrder(t, "the task edit page", body, `id="title"`, `name="status"`, `id="context"`, `id="instruction"`, `id="expected_result"`)
 
-	// Prête needs nothing more than a title, and starts nothing.
+	// Prête needs a title and all three texts, and starts nothing.
 	res, _ = b.submit(draft+"/edit", url.Values{"title": {" Relire la refonte "}, "status": {"ready"},
 		"context": {"\r\nLe client hésite\r\nentre deux offres "}, "instruction": {" Lire\r\nla proposition "}, "expected_result": {"\tUne note\n"}})
 	if res.StatusCode != http.StatusSeeOther || res.Header.Get(fiber.HeaderLocation) != draft {
@@ -197,15 +206,45 @@ func TestTaskLifecycle(t *testing.T) {
 	assertContains(t, "a workspace with a restored task", body, `class="trow nopj" href="`+canceled+`"`, `<span class="ty">Brouillon</span>`)
 	assertOmits(t, "a workspace with a restored task", body, `class="status`)
 
-	// Without its instruction, a task with a context still shows only its title.
-	res, _ = b.submit(draft+"/edit", url.Values{"title": {"Relire la refonte"}, "status": {"ready"}, "context": {"Le client hésite\nentre deux offres"}, "instruction": {" \r\n "}})
+	// A ready task cannot lose its instruction; as a draft, it can.
+	res, body = b.submit(draft+"/edit", url.Values{"title": {"Relire la refonte"}, "status": {"ready"}, "context": {"Le client hésite\nentre deux offres"}, "instruction": {" \r\n "}, "expected_result": {"Une note"}})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("clearing the instruction of a ready task = %d, want 422", res.StatusCode)
+	}
+	assertContains(t, "clearing the instruction of a ready task", body, "Requis pour une tâche prête.", `value="ready" checked`, ">Le client hésite\nentre deux offres</textarea>", `aria-describedby="instruction-hint instruction-err"`)
+	assertContains(t, "clearing the instruction of a ready task", body, readyHints...)
+	assertOmits(t, "clearing the instruction of a ready task", body, "Facultatif · 2 000 caractères max.")
+	if n := strings.Count(body, "autofocus"); n != 1 || !regexp.MustCompile(`id="instruction"[^>]*autofocus`).MatchString(body) {
+		t.Errorf("clearing the instruction of a ready task: %d autofocus, want only on the instruction", n)
+	}
+	exec(t, dsn, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM task WHERE title = 'Relire la refonte' AND instruction = E'Lire\nla proposition' AND status = 'ready') THEN RAISE 'a refused edit changed the ready task'; END IF; END $$`)
+	res, _ = b.submit(draft+"/edit", url.Values{"title": {"Relire la refonte"}, "status": {"draft"}, "context": {"Le client hésite\nentre deux offres"}, "instruction": {" \r\n "}})
 	if res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("clearing the instruction = %d, want 303", res.StatusCode)
+		t.Fatalf("clearing the instruction of a draft = %d, want 303", res.StatusCode)
 	}
 	exec(t, dsn, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM task WHERE title = 'Relire la refonte' AND context = E'Le client hésite\nentre deux offres' AND instruction = '') THEN RAISE 'the cleared instruction was not stored'; END IF; END $$`)
 	_, body = b.get(kocoa)
-	assertTaskRow(t, "a workspace after clearing an instruction", body, draft, "Relire la refonte", "", "Prête")
+	assertTaskRow(t, "a workspace after clearing an instruction", body, draft, "Relire la refonte", "", "Brouillon")
 	assertOmits(t, "a workspace after clearing an instruction", body, "Consigne non renseignée", "Le client hésite", "Lire la proposition")
+
+	// A ready task stored before the texts were required still opens, and saves only once complete or no longer ready.
+	exec(t, dsn, `UPDATE task SET status = 'ready' WHERE title = 'Relire la refonte'`)
+	for _, path := range []string{draft, draft + "/edit"} {
+		if res, body = b.get(path); res.StatusCode != http.StatusOK || !strings.Contains(body, "Relire la refonte") {
+			t.Fatalf("GET %s of an incomplete ready task = %d, want 200", path, res.StatusCode)
+		}
+	}
+	assertContains(t, "the edit page of an incomplete ready task", body, `value="ready" checked`)
+	res, body = b.submit(draft+"/edit", url.Values{"title": {"Relire la refonte"}, "status": {"ready"}, "context": {"Le client hésite"}, "expected_result": {"Une note"}})
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("saving an incomplete ready task = %d, want 422", res.StatusCode)
+	}
+	assertContains(t, "saving an incomplete ready task", body, "Requis pour une tâche prête.", `id="instruction-err"`, ">Une note</textarea>")
+	res, _ = b.submit(draft+"/edit", url.Values{"title": {"Relire la refonte"}, "status": {"draft"}, "context": {"Le client hésite"}, "expected_result": {"Une note"}})
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("saving an incomplete ready task as a draft = %d, want 303", res.StatusCode)
+	}
+	exec(t, dsn, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM task WHERE title = 'Relire la refonte' AND status = 'draft' AND instruction = '' AND expected_result = 'Une note' AND project_id IS NULL) THEN RAISE 'the incomplete task was not saved as a draft'; END IF; END $$`)
 }
 
 // assertOrder checks each piece appears, after the one before it.
@@ -274,6 +313,10 @@ func TestTaskFormsRefuseInvalidInput(t *testing.T) {
 			[]string{"Texte invalide.", `value="ready" checked`, ">Gardée</textarea>", `aria-describedby="context-hint context-err"`}, `id="context"`},
 		{"a long context and a bad result", url.Values{"title": {"Gardé"}, "status": {"draft"}, "context": {strings.Repeat("é", 2001)}, "expected_result": {"a\x1bb"}},
 			[]string{"2000 caractères maximum.", "Texte invalide."}, `id="context"`},
+		{"ready without texts", url.Values{"title": {"Gardé"}, "status": {"ready"}, "context": {" \r\n "}, "instruction": {"Gardée"}},
+			[]string{"Requis pour une tâche prête.", `id="context-err"`, `id="expected_result-err"`, `value="ready" checked`, ">Gardée</textarea>"}, `id="context"`},
+		{"ready without a title or a result", url.Values{"title": {" "}, "status": {"ready"}, "context": {"Gardé"}, "instruction": {"Gardée"}},
+			[]string{"Indiquez un titre.", "Requis pour une tâche prête.", `id="expected_result-err"`, `value="ready" checked`}, `id="title"`},
 	}
 	for _, tc := range edits {
 		res, body := b.submit(task+"/edit", tc.form)

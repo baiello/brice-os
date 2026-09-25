@@ -151,7 +151,7 @@ func TestProjectLifecycle(t *testing.T) {
 		t.Errorf("the task edit page has %d autofocus, want 1", n)
 	}
 
-	res, _ = b.submit(task+"/edit", url.Values{"title": {"Maquette"}, "status": {"ready"}, "project": {projectID(achats)}})
+	res, _ = b.submit(task+"/edit", url.Values{"title": {"Maquette"}, "status": {"ready"}, "context": {"Contexte"}, "instruction": {"Consigne"}, "expected_result": {"Résultat"}, "project": {projectID(achats)}})
 	if res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("changing the project = %d, want 303", res.StatusCode)
 	}
@@ -162,7 +162,7 @@ func TestProjectLifecycle(t *testing.T) {
 	_, body = b.get(kocoa)
 	assertTaskRow(t, "a task moved to another project", body, task, "Maquette", "Achats", "Prête")
 
-	res, _ = b.submit(task+"/edit", url.Values{"title": {"Maquette"}, "status": {"ready"}, "project": {""}})
+	res, _ = b.submit(task+"/edit", url.Values{"title": {"Maquette"}, "status": {"ready"}, "context": {"Contexte"}, "instruction": {"Consigne"}, "expected_result": {"Résultat"}, "project": {""}})
 	if res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("detaching the task = %d, want 303", res.StatusCode)
 	}
@@ -208,7 +208,7 @@ func TestTaskFormsRefuseAProjectOfAnotherWorkspace(t *testing.T) {
 	if res, body := b.submit(kocoa+"/tasks", url.Values{"title": {"Course"}, "project": {projectID(own)}}); res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Choisissez un projet de cet espace.") {
 		t.Errorf("creating a task that loses the race on its project = %d, want 422", res.StatusCode)
 	}
-	if res, _ := b.submit(task+"/edit", url.Values{"title": {"Course"}, "status": {"ready"}, "project": {projectID(own)}}); res.StatusCode != http.StatusUnprocessableEntity {
+	if res, _ := b.submit(task+"/edit", url.Values{"title": {"Course"}, "status": {"ready"}, "context": {"Contexte"}, "instruction": {"Consigne"}, "expected_result": {"Résultat"}, "project": {projectID(own)}}); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("editing a task that loses the race on its project = %d, want 422", res.StatusCode)
 	}
 	exec(t, dsn, "DROP TRIGGER steal ON task")

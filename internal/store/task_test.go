@@ -53,11 +53,11 @@ func TestTasksAreCreatedAsDraftsReadAndEdited(t *testing.T) {
 	}
 
 	for _, status := range []string{"ready", "canceled", "draft", "ready"} {
-		got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, " Synthèse ", " Un client\r\nexigeant ", "", "\tUne note\n", status, "")
+		got, err := db.UpdateTask(ctx, kocoa.ID, created.ID, " Synthèse ", " Un client\r\nexigeant ", " Lire\r\n", "\tUne note\n", status, "")
 		if err != nil {
 			t.Fatalf("UpdateTask to %s: %v", status, err)
 		}
-		want = Task{ID: created.ID, WorkspaceID: kocoa.ID, Title: "Synthèse", Context: "Un client\nexigeant", ExpectedResult: "Une note", Status: status}
+		want = Task{ID: created.ID, WorkspaceID: kocoa.ID, Title: "Synthèse", Context: "Un client\nexigeant", Instruction: "Lire", ExpectedResult: "Une note", Status: status}
 		if got != want {
 			t.Errorf("UpdateTask to %s = %+v, want %+v", status, got, want)
 		}
@@ -94,7 +94,7 @@ func TestTasksAreListedNewestFirstWithCanceledLast(t *testing.T) {
 			t.Fatalf("UpdateTask: %v", err)
 		}
 	}
-	if _, err := db.UpdateTask(ctx, kocoa.ID, ids["Première"], "Première", "", "", "", "ready", ""); err != nil {
+	if _, err := db.UpdateTask(ctx, kocoa.ID, ids["Première"], "Première", "Contexte", "Consigne", "Résultat", "ready", ""); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
 
@@ -175,6 +175,15 @@ func TestTaskTitlesTextsAndStatusesAreValidated(t *testing.T) {
 		}
 		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, tc.title, "", tc.text, tc.text, tc.status, ""); !errors.Is(err, tc.want) {
 			t.Errorf("UpdateTask(%q, %.12q, %q) = %v, want %v", tc.title, tc.text, tc.status, err, tc.want)
+		}
+	}
+	for _, tc := range []struct{ context, instruction, result string }{
+		{" \r\n ", "Consigne", "Résultat"},
+		{"Contexte", "", "Résultat"},
+		{"Contexte", "Consigne", "\t"},
+	} {
+		if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, "Titre", tc.context, tc.instruction, tc.result, "ready", ""); !errors.Is(err, ErrTaskIncomplete) {
+			t.Errorf("UpdateTask(ready, %q, %q, %q) = %v, want %v", tc.context, tc.instruction, tc.result, err, ErrTaskIncomplete)
 		}
 	}
 	if got, _ := db.Task(ctx, kocoa.ID, task.ID); got != task {
