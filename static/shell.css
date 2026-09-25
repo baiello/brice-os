@@ -1,5 +1,5 @@
 /* Brice OS — signed-in application shell, on theme.css: sidebar, page head,
-   directory, workspace, tasks and form layouts. */
+   directory, workspace, projects, tasks and form layouts. */
 
 :root{--gut:20px;--label-col:176px;--col-gap:36px}
 
@@ -107,6 +107,10 @@
 .trow .go{display:flex;color:#b6b1a7;transition:color .12s,transform .12s}
 .trow:hover .go{color:var(--ink-2);transform:translateX(1px)}
 .trow.off .nm{color:var(--ink-3);font-weight:400}
+/* the workspace list also names each task's project, as plain text */
+.by-project .thead,.by-project .trow{grid-template-columns:minmax(0,1fr) minmax(0,min(28%,200px)) 112px 14px}
+.trow .pj{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink-2)}
+.trow.off .pj{color:var(--ink-3)}
 .tasks-empty{padding:28px var(--gut);border-top:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center}
 .tasks-empty p{margin:0;font-size:14px;font-weight:500}
 .tasks-empty .hint{margin-top:4px;font-size:13px;font-weight:400;color:var(--ink-3)}
@@ -143,6 +147,7 @@
 /* ---------- narrower desktop ---------- */
 @media (max-width:960px){
   .context,.ctx{grid-template-columns:minmax(0,1fr)}
+  .by-project .thead,.by-project .trow{grid-template-columns:minmax(0,1fr) minmax(0,min(24%,140px)) 76px 14px;gap:12px}
 }
 
 /* ---------- mobile: the sidebar becomes a drawer, opened by #menu ---------- */
@@ -170,6 +175,16 @@
   .thead span:last-child,.trow .go{display:none}
   .trow{padding-top:10px;padding-bottom:10px}
   .trow .nm{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
+  /* the project goes under the title; the status keeps its column */
+  .by-project .thead,.by-project .trow{grid-template-columns:minmax(0,1fr) 88px}
+  .by-project .thead span:nth-child(2){display:none}
+  .by-project .trow{grid-template-areas:"tx ty" "pj ty";row-gap:2px}
+  .by-project .trow .tx{grid-area:tx}
+  .by-project .trow .pj{grid-area:pj}
+  .by-project .trow .ty{grid-area:ty}
+  /* without a project, no second line */
+  .by-project .trow.nopj{grid-template-areas:"tx ty";row-gap:0}
+  .by-project .trow.nopj .pj{display:none}
   .fr input[type=text],.fr textarea{font-size:16px}
   .fr input[type=text]{height:44px}
   .fr textarea{height:136px}
@@ -180,4 +195,41 @@
   .fr .lcol{padding-top:0;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
   .fr .lcol .opt{margin-top:0}
   .formwrap.rows .actions{padding-left:0}
+}
+
+/* ---------- projects: the same flat rows as tasks, by name alone ---------- */
+.projects{padding-top:24px}
+.projects + .tasks{padding-top:36px}
+.plist{border-top:1px solid var(--line)}
+.trow.one{grid-template-columns:minmax(0,1fr) 14px;min-height:40px}
+.head .sub .proj{display:inline-flex;align-items:baseline;gap:6px;min-width:0;max-width:100%}
+.head .sub .proj a{
+  min-width:0;color:var(--ink-2);overflow-wrap:anywhere;
+  text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;
+}
+.head .sub .proj a:hover{color:var(--blue-ink);text-decoration-color:currentColor}
+/* a one-field form keeps a reading width */
+.formwrap.narrow{max-width:560px}
+
+/* a choice list, drawn like the text fields */
+.fr select{
+  display:block;width:100%;max-width:440px;height:38px;padding:0 36px 0 12px;
+  border:1px solid var(--field-line);border-radius:var(--r);box-shadow:var(--shadow-sm);
+  /* the chevron is drawn, not loaded: the CSP allows no data: image */
+  background:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%) no-repeat calc(100% - 18px) 55%/5px 5px,
+    linear-gradient(135deg,var(--ink-3) 50%,transparent 50%) no-repeat calc(100% - 13px) 55%/5px 5px #fff;
+  appearance:none;-webkit-appearance:none;font:inherit;font-size:14.5px;color:inherit;text-overflow:ellipsis;cursor:pointer;
+  transition:border-color .12s,box-shadow .12s;
+}
+.fr select:hover{border-color:var(--ink-3)}
+.fr select:focus{outline:none;border-color:var(--blue);box-shadow:var(--ring)}
+.fr select[aria-invalid=true]{border-color:var(--red)}
+.fr:has(> select) > .fh{max-width:440px}
+
+@media (max-width:720px){
+  .projects{padding-top:20px}
+  .projects + .tasks{padding-top:28px}
+  .trow.one{grid-template-columns:minmax(0,1fr);min-height:44px}
+  .fr select{max-width:none;height:44px;font-size:16px}
+  .fr:has(> select) > .fh{max-width:none}
 }

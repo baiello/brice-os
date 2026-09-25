@@ -6,11 +6,12 @@ templ taskStatus(status string) {
 	<span class={ "status", status }>{ statusLabels[status] }</span>
 }
 
-templ taskSection(w store.Workspace, tasks []store.TaskSummary) {
-	<section class="tasks" aria-labelledby="h-tasks">
+// taskSection lists tasks by title and plain status, and by project when withProject, blank when none.
+templ taskSection(w store.Workspace, tasks []store.TaskSummary, withProject bool, newTask, empty, hint string) {
+	<section class={ "tasks", templ.KV("by-project", withProject) } aria-labelledby="h-tasks">
 		<div class="tasks-head">
 			<h2 id="h-tasks">Tâches</h2>
-			<a class="btn primary" href={ templ.SafeURL(workspacePath(w) + "/tasks/new") } aria-label="Nouvelle tâche">
+			<a class="btn primary" href={ templ.SafeURL(newTask) } aria-label="Nouvelle tâche">
 				<span class="ic">
 					@icon("plus", 14)
 				</span>
@@ -19,18 +20,25 @@ templ taskSection(w store.Workspace, tasks []store.TaskSummary) {
 		</div>
 		if len(tasks) == 0 {
 			<div class="tasks-empty">
-				<p>Aucune tâche dans cet espace pour l’instant.</p>
-				<p class="hint">Les tâches créées ici apparaîtront dans cette liste.</p>
+				<p>{ empty }</p>
+				<p class="hint">{ hint }</p>
 			</div>
 		} else {
-			<div class="lhead thead" aria-hidden="true"><span>Tâche</span><span>Statut</span><span></span></div>
+			if withProject {
+				<div class="lhead thead" aria-hidden="true"><span>Tâche</span><span>Projet</span><span>Statut</span><span></span></div>
+			} else {
+				<div class="lhead thead" aria-hidden="true"><span>Tâche</span><span>Statut</span><span></span></div>
+			}
 			<ul class="list" aria-labelledby="h-tasks">
 				for _, t := range tasks {
 					<li>
-						<a class={ "trow", templ.KV("off", t.Status == "canceled") } href={ templ.SafeURL(workspacePath(w) + "/tasks/" + t.ID) }>
+						<a class={ "trow", templ.KV("off", t.Status == "canceled"), templ.KV("nopj", withProject && t.ProjectName == "") } href={ templ.SafeURL(workspacePath(w) + "/tasks/" + t.ID) }>
 							<span class="tx">
 								<span class="nm">{ t.Title }</span>
 							</span>
+							if withProject {
+								<span class="pj">{ t.ProjectName }</span>
+							}
 							<span class="ty">{ statusLabels[t.Status] }</span>
 							<span class="go">
 								@icon("right", 14)
@@ -43,7 +51,7 @@ templ taskSection(w store.Workspace, tasks []store.TaskSummary) {
 	</section>
 }
 
-templ TaskPage(l Layout, t store.Task) {
+templ TaskPage(l Layout, t store.Task, project *store.Project) {
 	@shell(l) {
 		<div class={ "view", templ.KV("is-canceled", t.Status == "canceled") }>
 			<div class="head">
@@ -53,6 +61,9 @@ templ TaskPage(l Layout, t store.Task) {
 					<h1>{ t.Title }</h1>
 					<div class="sub">
 						@taskStatus(t.Status)
+						if project != nil {
+							<span class="proj">Projet <a href={ templ.SafeURL(projectPath(*project)) }>{ project.Name }</a></span>
+						}
 					</div>
 				</div>
 				<a class="btn" href={ templ.SafeURL(taskPath(t) + "/edit") } aria-label="Modifier la tâche">
@@ -74,20 +85,51 @@ templ TaskPage(l Layout, t store.Task) {
 }
 
 // TaskCreatePage focuses the first field in error, or the title.
-templ TaskCreatePage(l Layout, f TaskForm) {
-	@formPage(l, link{workspacePath(*l.Current), l.Current.Name}, "Nouvelle tâche", workspacePath(*l.Current)+"/tasks", "Créer", "stacked") {
-		@titleField(f, f.TitleError != "" || f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
-		@taskTexts(f, f.TitleError == "")
+templ TaskCreatePage(l Layout, f TaskForm, projects []store.Project) {
+	@formPage(l, l.taskOrigin(f, projects), "Nouvelle tâche", workspacePath(*l.Current)+"/tasks", "Créer", "stacked") {
+		@titleField(f, f.TitleError != "" || f.ProjectError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
+		@projectField(f, projects, f.TitleError == "" && f.ProjectError != "")
+		@taskTexts(f, f.TitleError == "" && f.ProjectError == "")
 	}
 }
 
 // TaskEditPage focuses the first field in error, or the title.
-templ TaskEditPage(l Layout, t store.Task, f TaskForm) {
+templ TaskEditPage(l Layout, t store.Task, f TaskForm, projects []store.Project) {
 	@formPage(l, link{taskPath(t), t.Title}, "Modifier la tâche", taskPath(t)+"/edit", "Enregistrer", "stacked") {
-		@titleField(f, f.TitleError != "" || f.StatusError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
+		@titleField(f, f.TitleError != "" || f.StatusError == "" && f.ProjectError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
 		@statusField(f, f.TitleError == "" && f.StatusError != "")
-		@taskTexts(f, f.TitleError == "" && f.StatusError == "")
+		@projectField(f, projects, f.TitleError == "" && f.StatusError == "" && f.ProjectError != "")
+		@taskTexts(f, f.TitleError == "" && f.StatusError == "" && f.ProjectError == "")
 	}
+}
+
+// projectField offers the workspace's projects, or none.
+templ projectField(f TaskForm, projects []store.Project, focus bool) {
+	<div class={ "fr", templ.KV("bad", f.ProjectError != "") }>
+		<div class="fh">
+			<label class="l" for="project">Projet</label>
+			<span class="opt">Facultatif</span>
+		</div>
+		<select
+			id="project"
+			name="project"
+			if focus {
+				autofocus
+			}
+			if f.ProjectError != "" {
+				aria-invalid="true"
+				aria-describedby="project-err"
+			}
+		>
+			<option value="" selected?={ f.ProjectID == "" }>Aucun projet</option>
+			for _, p := range projects {
+				<option value={ p.ID } selected?={ f.ProjectID == p.ID }>{ p.Name }</option>
+			}
+		</select>
+		if f.ProjectError != "" {
+			<div class="err" id="project-err">{ f.ProjectError }</div>
+		}
+	</div>
 }
 
 templ titleField(f TaskForm, focus bool) {

@@ -416,22 +416,29 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 		t.Fatalf("db migrate up: %v", err)
 	}
 
-	// One step is one migration: the tasks go first, then the source throttle,
-	// then the workspace context, then the workspaces, then the authentication
-	// tables, and the account table only on the step after.
+	// One step is one migration: the projects go first, then the tasks, then
+	// the source throttle, then the workspace context, then the workspaces,
+	// then the authentication tables, and the account table only on the step after.
 	c := newCLI(dsn, "")
 	if err := run(ctx, c.cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
 		t.Fatalf("db migrate down --confirm-destructive: %v", err)
 	}
+	if hasTable(t, dsn, "project") || !hasTable(t, dsn, "task") {
+		t.Error("the first rollback did not take exactly the projects")
+	}
+
+	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
+		t.Fatalf("the tasks db migrate down: %v", err)
+	}
 	if hasTable(t, dsn, "task") || !hasTable(t, dsn, "login_source_throttle") {
-		t.Error("the first rollback did not take exactly the tasks")
+		t.Error("the second rollback did not take exactly the tasks")
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
 		t.Fatalf("the source throttle db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "login_source_throttle") || !hasTable(t, dsn, "login_throttle") {
-		t.Error("the second rollback did not take exactly the source throttle")
+		t.Error("the third rollback did not take exactly the source throttle")
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
@@ -442,7 +449,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
-		t.Fatalf("the fourth db migrate down: %v", err)
+		t.Fatalf("the fifth db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "workspace") {
 		t.Error("the workspace table survived the confirmed rollback")
@@ -452,7 +459,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
-		t.Fatalf("the fifth db migrate down: %v", err)
+		t.Fatalf("the sixth db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "session") {
 		t.Error("the session table survived the confirmed rollback")
@@ -462,7 +469,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	}
 
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "down", "--confirm-destructive"}); err != nil {
-		t.Fatalf("the sixth db migrate down: %v", err)
+		t.Fatalf("the seventh db migrate down: %v", err)
 	}
 	if hasTable(t, dsn, "account") {
 		t.Error("the account table survived its own rollback")
@@ -471,7 +478,7 @@ func TestRunMigrateDownRollsBackOneStep(t *testing.T) {
 	if err := run(ctx, newCLI(dsn, "").cli, []string{"db", "migrate", "up"}); err != nil {
 		t.Fatalf("db migrate up after the rollback: %v", err)
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task", "project"} {
 		if !hasTable(t, dsn, table) {
 			t.Errorf("the %s table was not re-created", table)
 		}

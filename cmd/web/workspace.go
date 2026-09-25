@@ -15,7 +15,7 @@ import (
 
 const emailKey = "email"
 
-// signedIn guards every workspace and task route: forms must come from this site with
+// signedIn guards every workspace, project and task route: forms must come from this site with
 // the CSRF token, and every request needs a live session.
 func (s *server) signedIn(c fiber.Ctx) error {
 	private(c)
@@ -62,12 +62,17 @@ func (s *server) showWorkspace(c fiber.Ctx) error {
 		return err
 	}
 
+	projects, err := s.db.ListProjects(c.Context(), w.ID)
+	if err != nil {
+		return internalError("listing the projects", err)
+	}
+
 	tasks, err := s.db.ListTasks(c.Context(), w.ID)
 	if err != nil {
 		return internalError("listing the tasks", err)
 	}
 
-	return s.render(c, fiber.StatusOK, templates.WorkspacePage(l, *w, tasks))
+	return s.render(c, fiber.StatusOK, templates.WorkspacePage(l, *w, projects, tasks))
 }
 
 func (s *server) newWorkspace(c fiber.Ctx) error {

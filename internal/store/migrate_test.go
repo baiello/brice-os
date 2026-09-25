@@ -17,7 +17,7 @@ import (
 
 // allVersions is spelled out rather than counted from the embedded files: a
 // migration that is added, or lost, has to be a deliberate edit here.
-var allVersions = []int64{1, 2, 3, 4, 5, 6}
+var allVersions = []int64{1, 2, 3, 4, 5, 6, 7}
 
 func TestMigrateUpCreatesTheAccountTable(t *testing.T) {
 	db := migratedDB(t)
@@ -84,7 +84,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 			t.Fatalf("MigrateDown: %v", err)
 		}
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task", "project"} {
 		if tableExists(t, db, table) {
 			t.Errorf("the %s table survived the rollback", table)
 		}
@@ -96,7 +96,7 @@ func TestMigrateDownDropsTheWholeSchemaAndUpBringsItBack(t *testing.T) {
 	if err := db.MigrateUp(ctx); err != nil {
 		t.Fatalf("MigrateUp after the rollback: %v", err)
 	}
-	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task"} {
+	for _, table := range []string{"account", "session", "login_throttle", "workspace", "login_source_throttle", "task", "project"} {
 		if !tableExists(t, db, table) {
 			t.Errorf("the %s table was not re-created", table)
 		}

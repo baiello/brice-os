@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -23,7 +24,8 @@ var (
 	ErrTaskNotFound = errors.New("no task has this id in this workspace")
 )
 
-// Task is a piece of work that belongs to one workspace.
+// Task is a piece of work that belongs to one workspace, and maybe to one of
+// its projects: ProjectID is empty for none.
 type Task struct {
 	ID             string
 	WorkspaceID    string
@@ -32,16 +34,19 @@ type Task struct {
 	Instruction    string
 	ExpectedResult string
 	Status         string
+	ProjectID      string
 }
 
-// TaskSummary is what a workspace's task list shows of a task.
+// TaskSummary is what a task list shows of a task: only ListTasks fills
+// ProjectName, empty for none.
 type TaskSummary struct {
-	ID     string
-	Title  string
-	Status string
+	ID          string
+	Title       string
+	Status      string
+	ProjectName string
 }
 
-const taskColumns = "id::text, workspace_id::text, title, context, instruction, expected_result, status"
+const taskColumns = "id::text, workspace_id::text, title, context, instruction, expected_result, status, coalesce(project_id::text, '')"
 
 // NormalizeTaskTitle trims a title and checks it can be stored.
 func NormalizeTaskTitle(raw string) (string, error) {
@@ -60,11 +65,16 @@ func (db *DB) ListTasks(ctx context.Context, workspaceID string) ([]TaskSummary,
 		return nil, ErrWorkspaceNotFound
 	}
 
+	return db.taskSummaries(ctx, `SELECT t.id::text, t.title, t.status, coalesce(p.name, '') FROM task t
+		LEFT JOIN project p ON p.workspace_id = t.workspace_id AND p.id = t.project_id
+		WHERE t.workspace_id = $1 ORDER BY t.status = 'canceled', t.created_at DESC, t.id`, workspace)
+}
+
+func (db *DB) taskSummaries(ctx context.Context, query string, args ...any) ([]TaskSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
-	rows, err := db.pool.Query(ctx, `SELECT id::text, title, status FROM task WHERE workspace_id = $1
-		ORDER BY status = 'canceled', created_at DESC, id`, workspace)
+	rows, err := db.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, db.fail("listing the tasks", err)
 	}
@@ -83,8 +93,9 @@ func (db *DB) Task(ctx context.Context, workspaceID, id string) (Task, error) {
 	return db.oneTask(ctx, "reading the task", `SELECT `+taskColumns+` FROM task WHERE workspace_id = $1 AND id = $2`, workspaceID, id)
 }
 
-// CreateTask stores a new draft in a workspace, or returns ErrWorkspaceNotFound.
-func (db *DB) CreateTask(ctx context.Context, workspaceID, title, taskContext, instruction, expectedResult string) (Task, error) {
+// CreateTask stores a new draft in a workspace, and in one of its projects
+// unless projectID is empty; it returns ErrWorkspaceNotFound or ErrProjectNotFound.
+func (db *DB) CreateTask(ctx context.Context, workspaceID, title, taskContext, instruction, expectedResult, projectID string) (Task, error) {
 	title, taskContext, instruction, expectedResult, err := normalizeTask(title, taskContext, instruction, expectedResult)
 	if err != nil {
 		return Task{}, err
@@ -93,17 +104,23 @@ func (db *DB) CreateTask(ctx context.Context, workspaceID, title, taskContext, i
 	if workspace.Scan(workspaceID) != nil {
 		return Task{}, ErrWorkspaceNotFound
 	}
+	project, err := projectKey(projectID)
+	if err != nil {
+		return Task{}, err
+	}
 
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
 	var t Task
-	err = db.pool.QueryRow(ctx, `INSERT INTO task (workspace_id, title, context, instruction, expected_result)
-		SELECT id, $2, $3, $4, $5 FROM workspace WHERE id = $1 RETURNING `+taskColumns,
-		workspace, title, taskContext, instruction, expectedResult).Scan(&t.ID, &t.WorkspaceID, &t.Title, &t.Context, &t.Instruction, &t.ExpectedResult, &t.Status)
+	err = db.pool.QueryRow(ctx, `INSERT INTO task (workspace_id, title, context, instruction, expected_result, project_id)
+		SELECT id, $2, $3, $4, $5, $6 FROM workspace WHERE id = $1 RETURNING `+taskColumns,
+		workspace, title, taskContext, instruction, expectedResult, project).Scan(&t.ID, &t.WorkspaceID, &t.Title, &t.Context, &t.Instruction, &t.ExpectedResult, &t.Status, &t.ProjectID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return Task{}, ErrWorkspaceNotFound
+	case projectMissing(err):
+		return Task{}, ErrProjectNotFound
 	case err != nil:
 		return Task{}, db.fail("storing the task", err)
 	}
@@ -111,8 +128,8 @@ func (db *DB) CreateTask(ctx context.Context, workspaceID, title, taskContext, i
 	return t, nil
 }
 
-// UpdateTask changes a task's texts and status in one statement; it starts nothing.
-func (db *DB) UpdateTask(ctx context.Context, workspaceID, id, title, taskContext, instruction, expectedResult, status string) (Task, error) {
+// UpdateTask changes a task's texts, status and project in one statement; it starts nothing.
+func (db *DB) UpdateTask(ctx context.Context, workspaceID, id, title, taskContext, instruction, expectedResult, status, projectID string) (Task, error) {
 	title, taskContext, instruction, expectedResult, err := normalizeTask(title, taskContext, instruction, expectedResult)
 	if err != nil {
 		return Task{}, err
@@ -120,11 +137,33 @@ func (db *DB) UpdateTask(ctx context.Context, workspaceID, id, title, taskContex
 	if !slices.Contains(TaskStatuses, status) {
 		return Task{}, ErrTaskStatus
 	}
+	project, err := projectKey(projectID)
+	if err != nil {
+		return Task{}, err
+	}
 
 	return db.oneTask(ctx, "updating the task",
-		`UPDATE task SET title = $3, context = $4, instruction = $5, expected_result = $6, status = $7
+		`UPDATE task SET title = $3, context = $4, instruction = $5, expected_result = $6, status = $7, project_id = $8
 		WHERE workspace_id = $1 AND id = $2 RETURNING `+taskColumns,
-		workspaceID, id, title, taskContext, instruction, expectedResult, status)
+		workspaceID, id, title, taskContext, instruction, expectedResult, status, project)
+}
+
+// projectKey reads an optional project id: empty is none, stored as NULL.
+func projectKey(id string) (pgtype.UUID, error) {
+	var key pgtype.UUID
+	if id != "" && key.Scan(id) != nil {
+		return key, ErrProjectNotFound
+	}
+
+	return key, nil
+}
+
+// projectMissing reports a task write the database refused because its project
+// is not one of the task's workspace.
+func projectMissing(err error) bool {
+	var pgErr *pgconn.PgError
+
+	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "task_project_fkey"
 }
 
 func normalizeTask(title, taskContext, instruction, expectedResult string) (string, string, string, string, error) {
@@ -156,10 +195,12 @@ func (db *DB) oneTask(ctx context.Context, what, query, workspaceID, id string, 
 
 	var t Task
 	err := db.pool.QueryRow(ctx, query, append([]any{workspace, key}, args...)...).
-		Scan(&t.ID, &t.WorkspaceID, &t.Title, &t.Context, &t.Instruction, &t.ExpectedResult, &t.Status)
+		Scan(&t.ID, &t.WorkspaceID, &t.Title, &t.Context, &t.Instruction, &t.ExpectedResult, &t.Status, &t.ProjectID)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return Task{}, ErrTaskNotFound
+	case projectMissing(err):
+		return Task{}, ErrProjectNotFound
 	case err != nil:
 		return Task{}, db.fail(what, err)
 	}
