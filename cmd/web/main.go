@@ -66,6 +66,7 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	app.Get("/workspaces/:id/projects/:project", s.signedIn, s.showProject)
 	app.Get("/workspaces/:id/tasks/new", s.signedIn, s.newTask)
 	app.Post("/workspaces/:id/tasks", s.signedIn, s.createTask)
+	app.Post("/workspaces/:id/tasks/assist", s.signedIn, s.assistTask)
 	app.Get("/workspaces/:id/tasks/:task", s.signedIn, s.showTask)
 	app.Get("/workspaces/:id/tasks/:task/edit", s.signedIn, s.editTask)
 	app.Post("/workspaces/:id/tasks/:task/edit", s.signedIn, s.updateTask)
@@ -81,6 +82,9 @@ func newApp(db *store.DB, cfg config) *fiber.App {
 	})
 	app.Get("/static/shell.js", func(c fiber.Ctx) error {
 		return send(c, "text/javascript; charset=utf-8", static.ShellJS)
+	})
+	app.Get("/static/task-assist.js", func(c fiber.Ctx) error {
+		return send(c, "text/javascript; charset=utf-8", static.TaskAssistJS)
 	})
 	app.Get("/static/favicon.svg", func(c fiber.Ctx) error {
 		return send(c, "image/svg+xml", static.FaviconSVG)
@@ -101,6 +105,10 @@ const maxWorkspaceBodyBytes = 64 << 10
 // maxTaskBodyBytes fits a title and three texts of 2000 emojis, URL-encoded.
 const maxTaskBodyBytes = 96 << 10
 
+// maxAssistBodyBytes fits a task, a brief and 44 exchanges of emojis, URL-encoded.
+// The number of questions is not capped; only the encoded size of the request is.
+const maxAssistBodyBytes = 512 << 10
+
 const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
 // workspaceFormTarget is the workspace create and edit posts.
@@ -109,13 +117,18 @@ var workspaceFormTarget = regexp.MustCompile(`^/workspaces(/` + uuidPattern + `/
 // taskFormTarget is the task create and edit posts.
 var taskFormTarget = regexp.MustCompile(`^/workspaces/` + uuidPattern + `/tasks(/` + uuidPattern + `/edit)?$`)
 
-// requestLimits lets only a workspace or task create or edit post exceed maxBodyBytes; it authorizes nothing.
+// assistTarget is the writing assistant's post.
+var assistTarget = regexp.MustCompile(`^/workspaces/` + uuidPattern + `/tasks/assist$`)
+
+// requestLimits lets only a workspace or task create or edit post, or the writing assistant's, exceed maxBodyBytes; it authorizes nothing.
 // Its zero timeouts keep the server's.
 func requestLimits(h *fasthttp.RequestHeader) fasthttp.RequestConfig {
 	switch {
 	case !h.IsPost():
 	case taskFormTarget.Match(h.RequestURI()):
 		return fasthttp.RequestConfig{MaxRequestBodySize: maxTaskBodyBytes}
+	case assistTarget.Match(h.RequestURI()):
+		return fasthttp.RequestConfig{MaxRequestBodySize: maxAssistBodyBytes}
 	case workspaceFormTarget.Match(h.RequestURI()):
 		return fasthttp.RequestConfig{MaxRequestBodySize: maxWorkspaceBodyBytes}
 	}

@@ -214,7 +214,7 @@ func (s *server) renderTaskCreate(c fiber.Ctx, status int, w *store.Workspace, f
 		return err
 	}
 
-	return s.render(c, status, templates.TaskCreatePage(l, form, projects))
+	return s.render(c, status, templates.TaskCreatePage(l, form, projects, s.cfg.assistant != nil))
 }
 
 func (s *server) refuseTaskEdit(c fiber.Ctx, current store.Task, form templates.TaskForm, projects []store.Project) error {

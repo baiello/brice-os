@@ -233,3 +233,72 @@
   .fr select{max-width:none;height:44px;font-size:16px}
   .fr:has(> select) > .fh{max-width:none}
 }
+
+/* ---------- writing assistant: inside the create form, only when a provider is configured ---------- */
+.assist{border:1px solid var(--line);border-radius:10px;background:var(--side);padding:16px 18px}
+.assist h2{margin:0;font-size:15px;line-height:1.35;font-weight:650}
+.assist h3{margin:14px 0 6px;font-size:13px;font-weight:600}
+.assist .lede{margin:4px 0 0;max-width:72ch;font-size:13px;color:var(--ink-2)}
+.assist > .note{margin:6px 0 12px;max-width:72ch}
+.assist .fh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
+.assist .fh .l{font-size:13px;font-weight:600}
+.assist .opt{font-size:12px;color:var(--ink-3)}
+.assist textarea{height:96px}
+.assist-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px}
+.assist .ask{margin-top:12px;padding:12px 14px;border:1px solid var(--blue-line);border-left:3px solid var(--blue);border-radius:var(--r);background:#fff}
+.assist .ask .row-label{margin:0 0 4px}
+.assist .ask .q{margin:0 0 10px;font-size:14.5px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.assist .ask label{display:block;margin:10px 0 6px;font-size:13px;font-weight:600}
+.assist .choices{display:flex;flex-direction:column;gap:6px;max-width:72ch}
+.assist .choices:empty{display:none}
+.assist .btn.choice{display:block;width:100%;height:auto;min-height:44px;padding:10px 12px;font-size:14px;line-height:1.5;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.assist .btn.choice:hover{border-color:var(--blue-line);background:var(--blue-soft)}
+.assist .linkbtn{padding:0;border:0;background:none;color:var(--blue-ink);font-size:12.5px;font-weight:500;text-decoration:underline;text-decoration-color:var(--blue-line);text-underline-offset:3px;cursor:pointer}
+.assist .linkbtn:hover{text-decoration-color:currentColor}
+.assist button:disabled{opacity:.55;cursor:default}
+.assist .props{border-top:1px solid var(--line)}
+.assist .prop{display:grid;grid-template-columns:150px minmax(0,1fr);gap:4px 20px;padding:12px 0;border-bottom:1px solid var(--line)}
+.assist .pl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.assist .pl b{font-size:13px;font-weight:600}
+.assist .pl label:has(input){display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-2);cursor:pointer}
+.assist .pl input{margin:0;width:15px;height:15px;accent-color:var(--blue)}
+.assist ul{margin:0;padding-left:20px;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere}
+.assist .done{margin:10px 0 0;padding:10px 12px;border:1px solid var(--blue-line);border-radius:var(--r);background:var(--blue-soft);color:var(--blue-ink);font-size:13px}
+.assist[aria-busy=true] [data-assist-status]::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid var(--blue-line);border-top-color:var(--blue);border-radius:50%;animation:assist-spin .8s linear infinite;vertical-align:-1px}
+@keyframes assist-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.assist[aria-busy=true] [data-assist-status]::before{animation:none}}
+
+/* ---------- task creation: a reading width, the title beside the project, then the texts ---------- */
+.formwrap.compose{display:flex;flex-direction:column;gap:28px;width:100%;max-width:900px;margin:0 auto}
+.view:has(> .body > .formwrap.compose) > .head{padding-inline:max(var(--gut),calc((100% - 900px) / 2))}
+.compose .ident{display:grid;grid-template-columns:minmax(0,1fr);gap:22px 20px}
+.compose .ident select,.compose .ident .fh{max-width:none}
+.compose .divider{display:flex;align-items:center;gap:12px;margin:0 0 14px;font-size:12.5px;font-weight:600;color:var(--ink-3)}
+.compose .divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.compose .ctx{grid-template-columns:minmax(0,1fr);gap:20px}
+.compose .ctx textarea{height:112px}
+.compose .ctx > :first-child textarea{height:132px}
+.assist-intro{margin-bottom:12px}
+.assist [data-assist-step=brief] textarea{height:76px;min-height:64px}
+.assist > [data-assist-status]:empty{margin:0}
+@media (min-width:900px){
+  .compose .ident{grid-template-columns:minmax(0,2.3fr) minmax(190px,1fr)}
+  .compose .ident select{height:42px}
+}
+/* wide enough, the introduction sits beside the brief; the question and the proposals keep the full width */
+@media (min-width:1100px){
+  .assist{display:grid;grid-template-columns:minmax(200px,.75fr) minmax(0,1.6fr);column-gap:28px;align-items:start;padding:18px 22px}
+  .assist-intro{margin-bottom:0}
+  .assist > :not(.assist-intro,[data-assist-step=brief]){grid-column:1/-1}
+}
+
+@media (max-width:720px){
+  .compose .ctx textarea,.compose .ctx > :first-child textarea{height:128px}
+  .assist [data-assist-step=brief] textarea{height:100px}
+  .assist{padding:14px 12px}
+  .assist input[type=text],.assist textarea{font-size:16px}
+  .assist input[type=text]{height:44px}
+  .assist .btn{white-space:normal;height:auto;min-height:40px;padding:6px 12px}
+  .assist .prop{grid-template-columns:minmax(0,1fr)}
+  .assist .pl{flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:baseline}
+}
