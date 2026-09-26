@@ -72,7 +72,7 @@ func TestProjectsAreCreatedListedAndHoldTheirTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if moved, err = db.UpdateTask(ctx, kocoa.ID, moved.ID, "Déplacée", "", "", "", "ready", refonte.ID); err != nil || moved.ProjectID != refonte.ID {
+	if moved, err = db.UpdateTask(ctx, kocoa.ID, moved.ID, "Déplacée", "Contexte", "Consigne", "Résultat", "ready", refonte.ID); err != nil || moved.ProjectID != refonte.ID {
 		t.Fatalf("attaching a task = %+v, %v; want it in the project", moved, err)
 	}
 
@@ -89,7 +89,7 @@ func TestProjectsAreCreatedListedAndHoldTheirTasks(t *testing.T) {
 	}
 
 	achats := list[0]
-	if got, err := db.UpdateTask(ctx, kocoa.ID, moved.ID, "Déplacée", "", "", "", "ready", achats.ID); err != nil || got.ProjectID != achats.ID {
+	if got, err := db.UpdateTask(ctx, kocoa.ID, moved.ID, "Déplacée", "Contexte", "Consigne", "Résultat", "ready", achats.ID); err != nil || got.ProjectID != achats.ID {
 		t.Errorf("changing the project = %+v, %v; want %s", got, err, achats.ID)
 	}
 	if got, err := db.UpdateTask(ctx, kocoa.ID, attached.ID, "Maquette", "", "", "", "draft", ""); err != nil || got.ProjectID != "" {
@@ -131,7 +131,7 @@ func TestProjectsStayInsideTheirWorkspace(t *testing.T) {
 	if _, err := db.CreateTask(ctx, kocoa.ID, "Volée", "", "", "", foreign.ID); !errors.Is(err, ErrProjectNotFound) {
 		t.Errorf("CreateTask in another workspace's project = %v, want ErrProjectNotFound", err)
 	}
-	if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, "Volée", "", "", "", "ready", foreign.ID); !errors.Is(err, ErrProjectNotFound) {
+	if _, err := db.UpdateTask(ctx, kocoa.ID, task.ID, "Volée", "Contexte", "Consigne", "Résultat", "ready", foreign.ID); !errors.Is(err, ErrProjectNotFound) {
 		t.Errorf("UpdateTask into another workspace's project = %v, want ErrProjectNotFound", err)
 	}
 	if got, _ := db.Task(ctx, kocoa.ID, task.ID); got != task {
@@ -249,7 +249,7 @@ func TestMigrateProjectsIsAdditive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	if _, err := db.UpdateTask(ctx, kocoa.ID, linked, "Rattachée", "Un contexte", "", "", "ready", project.ID); err != nil {
+	if _, err := db.UpdateTask(ctx, kocoa.ID, linked, "Rattachée", "Un contexte", "Consigne", "Résultat", "ready", project.ID); err != nil {
 		t.Fatalf("attaching a task: %v", err)
 	}
 

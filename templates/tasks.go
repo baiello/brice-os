@@ -26,7 +26,10 @@ const (
 	ErrorTitleInvalid   = "Titre invalide."
 	ErrorStatusMissing  = "Choisissez un statut."
 	ErrorProjectInvalid = "Choisissez un projet de cet espace."
+	ErrorReadyMissing   = "Requis pour une tâche prête."
 )
+
+const readyTextHint = "Requis pour Prête · 2 000 caractères max."
 
 var statusLabels = map[string]string{"draft": "Brouillon", "ready": "Prête", "canceled": "Annulée"}
 

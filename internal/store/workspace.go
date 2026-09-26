@@ -41,6 +41,13 @@ type Workspace struct {
 	UserRoleContext string
 }
 
+// WorkspaceSummary is what the directory shows of a workspace.
+type WorkspaceSummary struct {
+	ID   string
+	Name string
+	Type string
+}
+
 const workspaceColumns = "id::text, name, type, description, user_role_context"
 
 // NormalizeWorkspaceName trims a name and checks it can be stored.
@@ -81,17 +88,17 @@ func NormalizeWorkspaceText(raw string) (string, error) {
 
 // ListWorkspaces returns every workspace, personal then company then client,
 // each sorted by name.
-func (db *DB) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
+func (db *DB) ListWorkspaces(ctx context.Context) ([]WorkspaceSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 
-	rows, err := db.pool.Query(ctx, `SELECT `+workspaceColumns+` FROM workspace
+	rows, err := db.pool.Query(ctx, `SELECT id::text, name, type FROM workspace
 		ORDER BY CASE type WHEN 'personal' THEN 0 WHEN 'company' THEN 1 ELSE 2 END, lower(name), name COLLATE "C", id`)
 	if err != nil {
 		return nil, db.fail("listing the workspaces", err)
 	}
 
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Workspace])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[WorkspaceSummary])
 	if err != nil {
 		return nil, db.fail("listing the workspaces", err)
 	}

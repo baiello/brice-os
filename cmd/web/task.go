@@ -122,6 +122,9 @@ func (s *server) updateTask(c fiber.Ctx) error {
 	if !slices.Contains(store.TaskStatuses, form.Status) {
 		form.Status, form.StatusError = "", templates.ErrorStatusMissing
 	}
+	if form.Status == "ready" {
+		requireReadyTexts(&form)
+	}
 	chooseProject(&form, projects)
 	if form.TitleError != "" || form.StatusError != "" || form.ProjectError != "" || form.ContextError != "" || form.InstructionError != "" || form.ExpectedResultError != "" {
 		return s.refuseTaskEdit(c, current, form, projects)
@@ -133,6 +136,10 @@ func (s *server) updateTask(c fiber.Ctx) error {
 		return fiber.ErrNotFound
 	case errors.Is(err, store.ErrProjectNotFound):
 		form.ProjectID, form.ProjectError = "", templates.ErrorProjectInvalid
+
+		return s.refuseTaskEdit(c, current, form, projects)
+	case errors.Is(err, store.ErrTaskIncomplete):
+		requireReadyTexts(&form)
 
 		return s.refuseTaskEdit(c, current, form, projects)
 	case err != nil:
@@ -160,6 +167,18 @@ func taskForm(c fiber.Ctx) templates.TaskForm {
 	form.ExpectedResultError = textError(err)
 
 	return form
+}
+
+// requireReadyTexts refuses each text a ready task cannot leave empty, unless it is already refused.
+func requireReadyTexts(form *templates.TaskForm) {
+	require := func(raw string, fieldError *string) {
+		if text, _ := store.NormalizeWorkspaceText(raw); *fieldError == "" && text == "" {
+			*fieldError = templates.ErrorReadyMissing
+		}
+	}
+	require(form.Context, &form.ContextError)
+	require(form.Instruction, &form.InstructionError)
+	require(form.ExpectedResult, &form.ExpectedResultError)
 }
 
 // chooseProject refuses a project that is not one of the workspace's; empty is none.

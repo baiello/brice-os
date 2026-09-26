@@ -110,8 +110,9 @@ func TestWorkspaceContextIsNormalizedStoredAndCleared(t *testing.T) {
 	if got, err := db.Workspace(ctx, kocoa.ID); err != nil || got != want {
 		t.Errorf("Workspace after a restart = %+v, %v; want %+v", got, err, want)
 	}
-	if list, _ := db.ListWorkspaces(ctx); len(list) != 2 || list[1] != want {
-		t.Errorf("ListWorkspaces = %+v, want %+v second", list, want)
+	summary := WorkspaceSummary{ID: kocoa.ID, Name: "Kocoa", Type: "company"}
+	if list, _ := db.ListWorkspaces(ctx); len(list) != 2 || list[1] != summary {
+		t.Errorf("ListWorkspaces = %+v, want %+v second", list, summary)
 	}
 
 	for _, blank := range []string{"", "   \r\n\t"} {

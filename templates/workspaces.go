@@ -15,7 +15,7 @@ type Layout struct {
 	Title      string
 	Email      string
 	CSRFToken  string
-	Workspaces []store.Workspace
+	Workspaces []store.WorkspaceSummary
 
 	// Current is the selected workspace; nil means none.
 	Current     *store.Workspace
@@ -71,6 +71,8 @@ var iconPaths = map[string]string{
 type link struct{ Href, Label string }
 
 func workspacePath(w store.Workspace) string { return "/workspaces/" + w.ID }
+
+func summaryPath(w store.WorkspaceSummary) string { return "/workspaces/" + w.ID }
 
 func (l Layout) currentName() string {
 	if l.Current == nil {

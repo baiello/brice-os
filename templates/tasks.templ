@@ -191,7 +191,7 @@ templ statusField(f TaskForm, focus bool) {
 				</label>
 			}
 		</div>
-		<p class="note" id="status-note">Aucune exécution ne démarre.</p>
+		<p class="note" id="status-note">Prête exige un titre, un contexte, une consigne et un résultat attendu. Aucune exécution ne démarre.</p>
 		if f.StatusError != "" {
 			<div class="err" id="status-err">{ f.StatusError }</div>
 		}
@@ -201,8 +201,8 @@ templ statusField(f TaskForm, focus bool) {
 // taskTexts may take the focus only when every field before them is valid.
 templ taskTexts(f TaskForm, before bool) {
 	<div class="ctx lead">
-		@stackedTextField("context", "Contexte", "La situation, l’historique ou les éléments utiles à connaître.", f.Context, f.ContextError, before && f.ContextError != "")
-		@stackedTextField("instruction", "Consigne", "Ce qu’il faut faire, concrètement.", f.Instruction, f.InstructionError, before && f.ContextError == "" && f.InstructionError != "")
-		@stackedTextField("expected_result", "Résultat attendu", "À quoi ressemble le résultat une fois terminé.", f.ExpectedResult, f.ExpectedResultError, before && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError != "")
+		@stackedTextField("context", "Contexte", readyTextHint, "La situation, l’historique ou les éléments utiles à connaître.", f.Context, f.ContextError, before && f.ContextError != "")
+		@stackedTextField("instruction", "Consigne", readyTextHint, "Ce qu’il faut faire, concrètement.", f.Instruction, f.InstructionError, before && f.ContextError == "" && f.InstructionError != "")
+		@stackedTextField("expected_result", "Résultat attendu", readyTextHint, "À quoi ressemble le résultat une fois terminé.", f.ExpectedResult, f.ExpectedResultError, before && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError != "")
 	</div>
 }
