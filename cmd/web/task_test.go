@@ -120,6 +120,10 @@ func TestTaskLifecycle(t *testing.T) {
 	if n := strings.Count(body, "autofocus"); n != 1 || !regexp.MustCompile(`id="title"[^>]*autofocus`).MatchString(body) {
 		t.Errorf("the task creation page has %d autofocus, want only on the title", n)
 	}
+	// The creation form alone lays out the title beside the project, then the texts under their own heading.
+	assertContains(t, "the task creation page", body, `class="formwrap compose"`, `<div class="ident">`,
+		`<section class="content" aria-labelledby="content-head"><h2 class="divider" id="content-head">Contenu de la tâche</h2>`)
+	assertOrder(t, "the task creation page", body, `class="ident"`, `id="title"`, `id="project"`, `id="content-head"`, `id="context"`, ">Créer</button>")
 
 	// Only the title is needed, and a new task is always a draft.
 	draft := createTask(t, b, kocoa, url.Values{"title": {"  Relire la proposition  "}, "status": {"ready"}})
@@ -146,7 +150,8 @@ func TestTaskLifecycle(t *testing.T) {
 		"Brouillon", "Prête", "Annulée", "Prête exige un titre, un contexte, une consigne et un résultat attendu. Aucune exécution ne démarre.",
 		">Enregistrer</button>", `href="`+draft+`">Annuler</a>`, `aria-label="Retour à Relire la proposition"`)
 	assertContains(t, "the task edit page", body, readyHints...)
-	assertOmits(t, "the task edit page", body, "Facultatif · 2 000 caractères max.")
+	assertOmits(t, "the task edit page", body, "Facultatif · 2 000 caractères max.", "compose", `class="ident"`, "Contenu de la tâche")
+	assertContains(t, "the task edit page", body, `class="formwrap stacked"`)
 	if n := strings.Count(body, `name="status"`); n != 3 {
 		t.Errorf("the task edit page offers %d statuses, want 3", n)
 	}
@@ -472,6 +477,10 @@ func TestTheLargeBodyLimitMatchesOnlyTheTaskForms(t *testing.T) {
 		base + "/" + task + "/status":   maxBodyBytes,
 		base + "/" + strings.ToUpper(task) + "/edit":     maxBodyBytes,
 		base + "/nope/edit":                              maxBodyBytes,
+		base + "/assist":                                 maxAssistBodyBytes,
+		base + "/assist/":                                maxBodyBytes,
+		base + "/assist?x=1":                             maxBodyBytes,
+		"/workspaces/nope/tasks/assist":                  maxBodyBytes,
 		base + "/" + task + "/edit/../../../../../login": maxBodyBytes,
 		"/workspaces/nope/tasks":                         maxBodyBytes,
 		"/workspaces/" + id + "/projects":                maxBodyBytes,
@@ -486,7 +495,7 @@ func TestTheLargeBodyLimitMatchesOnlyTheTaskForms(t *testing.T) {
 		}
 	}
 
-	for _, target := range []string{base, base + "/" + task + "/edit"} {
+	for _, target := range []string{base, base + "/" + task + "/edit", base + "/assist"} {
 		var h fasthttp.RequestHeader
 		h.SetMethod(fasthttp.MethodGet)
 		h.SetRequestURI(target)

@@ -39,6 +39,24 @@ There is one account, created from the CLI; no public registration. The command 
 | `TRUSTED_PROXIES` | Comma-separated CIDRs, IPs or `REMOTE_ADDR` naming the proxies in front of the app, whose `X-Forwarded-For` names the client for the sign-in throttle. Unset trusts none. See below. |
 | `APP_ENV` | `development`, `test` or `review` allows `user seed`. Leave unset in production. |
 | `TEST_EMAIL`, `TEST_PASSWORD` | Test account read only by `user seed`. Dedicated throwaway values, never reused elsewhere. |
+| `HERMES_API_URL`, `HERMES_API_KEY` | Optional Hermes API server for the writing assistant; both or neither. See below. |
+
+### Writing assistant
+
+The task creation form can offer an assistant. From a short brief, it asks the clarifying questions it needs, one at a time, each with up to four suggested answers. The user can also answer freely or skip, or ask for a proposal at once with « Proposer sans autre question ». Once the task is scoped, it proposes the title, context, instruction and expected result. Proposals are editable. A field that already holds text is replaced only if its box is ticked. Nothing is saved or changes status until the form is submitted.
+
+It calls the Hermes API server's native Responses API, `POST {HERMES_API_URL}/responses`, with `Authorization: Bearer {HERMES_API_KEY}`. For example, `HERMES_API_URL=https://hermes.example/v1`, or `https://hermes.example/p/<profile>/v1` for a profile served under its own path. Checked against Hermes Agent v0.21.4.
+
+- **Off unless configured.** With neither variable set, the form shows no assistant and its endpoint answers 503. With only one set, or with an invalid value, the server refuses to start. Errors never repeat the values.
+- **Transport.** The URL must be `https` and carry no credentials, query or fragment. Plain `http` is accepted only for a loopback host with `AUTH_DEV_INSECURE=true`. Redirects are not followed. The key stays on the server.
+- **Request.** Only `input`, `instructions` and `store: false`, not streamed. `input` is the data below as JSON; `instructions` is the reply contract, which Hermes layers over its own system prompt. No `model`, `provider`, token limit, `response_format`, `previous_response_id`, conversation, session header or idempotency key: the profile chooses the model, and each call stands alone.
+- **What is sent.** The brief, the answers, the form's four fields, the workspace's description and "Mon rôle", and the chosen project's name. The project must belong to the workspace. Nothing else is sent: no workspace name, other workspaces, tasks or projects. Hermes is told to treat the data as data, never as instructions.
+- **What is accepted.** A `completed` response whose output holds exactly one final assistant message of one `output_text` part. Reasoning and commentary items are skipped and never shown. Any `function_call` or `function_call_output` refuses the reply: the profile ran a tool, so it is not isolated. The text must be one JSON object, checked strictly: a single-line question of up to 300 characters with up to 4 distinct choices, or a proposal with a title of up to 200 characters, three texts of up to 2,000 characters and up to 6 gaps. When the user asks to propose now, only a proposal is accepted. Anything else is refused with a generic error and a retry left to the user. The model is told not to invent facts and to mark missing ones as `[À préciser : …]`. It can still be wrong, and the form says so.
+- **Limits.** 25 s per call and 2 concurrent calls per container (then 429). A 429 from Hermes, its own concurrent run limit, is answered the same way. Nothing is retried automatically. Responses are capped at 256 KiB. Request bodies are capped at 512 KiB for the assistant: there is no cap on the number of questions, but each request carries the whole conversation, which fits at least 44 exchanges at their longest (far more in ordinary text). Past the cap the request is refused with a 413 and an explicit message; nothing already answered is lost, and shortening the brief or the form's fields lets it through. The model's context window is a separate limit: a model with a small one can refuse a long conversation first, which surfaces as the generic error. Logs record only the failure class, such as status, timeout or tool use, never the content or the key.
+
+**The Hermes profile.** Point `HERMES_API_URL` at a profile dedicated to this assistant, never at the default one: Hermes keeps a profile's tools, skills and memory on this endpoint, and the brief is untrusted text. That profile needs no toolsets, skills or memory, a small iteration limit and its own `API_SERVER_KEY`. A reply that used a tool is refused, but the tool has already run by then, so isolation must come from the profile. Brice OS stores none of the exchange, and `store: false` keeps the reply out of Hermes's response store, but Hermes v0.21.4 still records each call as a session in the profile's session database. When Brice OS gives up at 25 s, Hermes is not told: the run finishes on its side within the profile's own limits. Later orchestration will use the same two variables with `/v1/runs`, through a separate client.
+
+Configuring Hermes sends that workspace data to it and to the model its profile uses: choose ones whose data handling you accept. Hermes must be reachable from where the app runs. Its API server listens on the loopback by default, so it is not reachable from Scalingo without a secured route. Scalingo's router gives a container [30 s to send the first bytes](https://doc.scalingo.com/platform/networking/public/routing#timeouts), and the assistant answers only once Hermes is done, so each call is cut at 25 s to fail with the app's own error first. A model slower than that fails every time: the assistant waits synchronously, so it needs a fast model.
 
 ### Test account
 
@@ -55,7 +73,7 @@ APP_ENV=development go run ./cmd/web user seed
 - `cmd/web/`: HTTP server and CLI.
 - `internal/store/`: persistence and embedded migrations.
 - `templates/`: templ sources.
-- `static/`: `theme.css` (shared tokens and controls, loaded first by every page), `app.css` (sign-in), `shell.css` (signed-in pages) and the drawer script.
+- `static/`: `theme.css` (shared tokens and controls, loaded first by every page), `app.css` (sign-in), `shell.css` (signed-in pages), the drawer script and `task-assist.js` (the writing assistant).
 
 Generated `*_templ.go` files are not committed. Regenerate after changing a `.templ` file and before compiling a fresh checkout.
 

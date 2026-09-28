@@ -14,5 +14,8 @@ var ShellCSS []byte
 //go:embed shell.js
 var ShellJS []byte
 
+//go:embed task-assist.js
+var TaskAssistJS []byte
+
 //go:embed favicon.svg
 var FaviconSVG []byte

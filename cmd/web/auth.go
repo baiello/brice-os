@@ -17,6 +17,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/baiello/brice-os/internal/assistant"
 	"github.com/baiello/brice-os/internal/store"
 	"github.com/baiello/brice-os/templates"
 )
@@ -46,6 +47,9 @@ type config struct {
 	// trustedProxies are the peers whose forwarded headers name the client
 	// for the sign-in throttle, and for nothing else. Empty trusts none.
 	trustedProxies trustedProxies
+
+	// assistant is the writing assistant's Hermes client; nil turns it off.
+	assistant *assistant.Client
 }
 
 func newConfig(getenv func(string) string) (config, error) {
@@ -56,6 +60,14 @@ func newConfig(getenv func(string) string) (config, error) {
 		return config{}, err
 	}
 	cfg.trustedProxies = proxies
+
+	provider, on, err := assistant.LoadConfig(getenv, cfg.devInsecure)
+	if err != nil {
+		return config{}, err
+	}
+	if on {
+		cfg.assistant = assistant.New(provider, nil)
+	}
 
 	origin := strings.TrimSuffix(strings.TrimSpace(getenv("APP_ORIGIN")), "/")
 	if origin == "" {

@@ -185,7 +185,8 @@ templ backLink(back link) {
 
 // formPage is the frame of a dedicated form page: the link back to where the
 // form was opened from, the title, and submit / Annuler. Its layout is
-// "stacked", labels above, or "rows", labels beside.
+// "stacked", labels above, "rows", labels beside, or "compose", the task
+// creation form.
 templ formPage(l Layout, back link, title, action, submit, layout string) {
 	@shell(l) {
 		<form method="post" action={ templ.SafeURL(action) } class="view" novalidate aria-labelledby="form-title">

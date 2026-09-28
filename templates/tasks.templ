@@ -1,6 +1,10 @@
 package templates
 
-import "github.com/baiello/brice-os/internal/store"
+import (
+	"strconv"
+
+	"github.com/baiello/brice-os/internal/store"
+)
 
 templ taskStatus(status string) {
 	<span class={ "status", status }>{ statusLabels[status] }</span>
@@ -84,12 +88,21 @@ templ TaskPage(l Layout, t store.Task, project *store.Project) {
 	}
 }
 
-// TaskCreatePage focuses the first field in error, or the title.
-templ TaskCreatePage(l Layout, f TaskForm, projects []store.Project) {
-	@formPage(l, l.taskOrigin(f, projects), "Nouvelle tâche", workspacePath(*l.Current)+"/tasks", "Créer", "stacked") {
-		@titleField(f, f.TitleError != "" || f.ProjectError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
-		@projectField(f, projects, f.TitleError == "" && f.ProjectError != "")
-		@taskTexts(f, f.TitleError == "" && f.ProjectError == "")
+// TaskCreatePage focuses the first field in error, or the title. It offers the
+// writing assistant only when one is configured.
+templ TaskCreatePage(l Layout, f TaskForm, projects []store.Project, assist bool) {
+	@formPage(l, l.taskOrigin(f, projects), "Nouvelle tâche", workspacePath(*l.Current)+"/tasks", "Créer", "compose") {
+		if assist {
+			@assistSection(workspacePath(*l.Current)+"/tasks/assist", workspacePath(*l.Current)+"/tasks/new")
+		}
+		<div class="ident">
+			@titleField(f, f.TitleError != "" || f.ProjectError == "" && f.ContextError == "" && f.InstructionError == "" && f.ExpectedResultError == "")
+			@projectField(f, projects, f.TitleError == "" && f.ProjectError != "")
+		</div>
+		<section class="content" aria-labelledby="content-head">
+			<h2 class="divider" id="content-head">Contenu de la tâche</h2>
+			@taskTexts(f, f.TitleError == "" && f.ProjectError == "")
+		</section>
 	}
 }
 
@@ -196,6 +209,83 @@ templ statusField(f TaskForm, focus bool) {
 			<div class="err" id="status-err">{ f.StatusError }</div>
 		}
 	</fieldset>
+}
+
+// assistSection is driven by task-assist.js, which reads a fresh token from
+// refresh after a sign-in elsewhere. None of its fields is named, so nothing in
+// it is posted with the task.
+templ assistSection(endpoint, refresh string) {
+	<section class="assist" id="assist" aria-labelledby="assist-head" data-endpoint={ endpoint } data-refresh={ refresh }>
+		<div class="assist-intro">
+			<h2 id="assist-head">Aide à la rédaction</h2>
+			<p class="lede">Décrivez la tâche&nbsp;: l’assistant pose les questions nécessaires, une à la fois, puis propose le titre, le contexte, la consigne et le résultat attendu. Vous choisissez ce qui remplace les champs&nbsp;; seul «&nbsp;Créer&nbsp;» enregistre la tâche.</p>
+		</div>
+		<div data-assist-step="brief">
+			<div class="fh">
+				<label class="l" for="assist-brief">Brief</label>
+				<span class="opt" id="assist-brief-hint">2 000 caractères max.</span>
+			</div>
+			<textarea id="assist-brief" maxlength="2000" aria-describedby="assist-brief-hint" placeholder="Ex. : proposition de refonte mobile pour un client, avec étapes et budget."></textarea>
+			<div class="assist-bar">
+				<button type="button" class="btn" data-assist-start>Demander de l’aide</button>
+			</div>
+		</div>
+		<div class="ask" data-assist-step="question" hidden>
+			<p class="row-label" data-assist-count></p>
+			<p class="q" id="assist-q" tabindex="-1"></p>
+			<div class="choices" data-assist-choices role="group" aria-labelledby="assist-q"></div>
+			<label for="assist-answer">Votre réponse</label>
+			<input type="text" id="assist-answer" maxlength="500" autocomplete="off" aria-describedby="assist-answer-hint"/>
+			<p class="note" id="assist-answer-hint">500 caractères max. Vous pouvez aussi passer la question&nbsp;: l’information restera à préciser.</p>
+			<div class="assist-bar">
+				<button type="button" class="btn" data-assist-answer disabled>Répondre</button>
+				<button type="button" class="linkbtn" data-assist-skip>Passer la question</button>
+				<button type="button" class="linkbtn" data-assist-finish>Proposer sans autre question</button>
+			</div>
+		</div>
+		<div data-assist-step="proposal" hidden>
+			<h3 id="assist-props" tabindex="-1">Propositions</h3>
+			<p class="note">Modifiables avant d’appliquer. Un champ déjà rempli n’est remplacé que si vous cochez sa case.</p>
+			<div class="props" role="group" aria-labelledby="assist-props">
+				@assistProposal("title", "Titre", 200)
+				@assistProposal("context", "Contexte", 2000)
+				@assistProposal("instruction", "Consigne", 2000)
+				@assistProposal("expected_result", "Résultat attendu", 2000)
+			</div>
+			<div data-assist-gaps hidden>
+				<h3 id="assist-gaps-head">À préciser, absent du brief et des réponses</h3>
+				<ul aria-labelledby="assist-gaps-head"></ul>
+			</div>
+			<div class="assist-bar">
+				<button type="button" class="btn" data-assist-apply>Appliquer au formulaire</button>
+				<button type="button" class="linkbtn" data-assist-restart>Recommencer</button>
+			</div>
+			<p class="done" data-assist-applied role="status" tabindex="-1" hidden></p>
+		</div>
+		<p class="note" data-assist-status role="status"></p>
+		<p class="err" data-assist-error role="alert" hidden>
+			<span data-assist-error-text></span>
+			<a class="linkbtn" href="/login" target="_blank" rel="noopener" data-assist-login hidden>Se reconnecter dans un nouvel onglet</a>
+			<button type="button" class="linkbtn" data-assist-retry>Réessayer</button>
+		</p>
+	</section>
+	<script src="/static/task-assist.js" defer></script>
+}
+
+// assistProposal is one proposed text, applied to the form field of the same id only if checked.
+templ assistProposal(field, label string, max int) {
+	<div class="prop" data-assist-prop={ field }>
+		<div class="pl">
+			<label for={ "assist-" + field }><b>{ label }</b></label>
+			<label><input type="checkbox" aria-label={ "Appliquer : " + label }/> Appliquer</label>
+			<span class="opt" data-assist-filled hidden>Remplace le texte actuel</span>
+		</div>
+		if field == "title" {
+			<input type="text" id={ "assist-" + field } maxlength={ strconv.Itoa(max) } autocomplete="off"/>
+		} else {
+			<textarea id={ "assist-" + field } maxlength={ strconv.Itoa(max) }></textarea>
+		}
+	</div>
 }
 
 // taskTexts may take the focus only when every field before them is valid.
