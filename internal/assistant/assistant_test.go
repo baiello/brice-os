@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,36 +26,37 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("LoadConfig with nothing set = %v, %v; want off and no error", ok, err)
 	}
 
-	cfg, ok, err = LoadConfig(environment(map[string]string{
-		"WRITING_ASSISTANT_URL": " https://llm.example/v1/ ", "WRITING_ASSISTANT_MODEL": " gpt-test ", "WRITING_ASSISTANT_API_KEY": "sk-test",
-	}), false)
+	cfg, ok, err = LoadConfig(environment(map[string]string{"HERMES_API_URL": " https://hermes.example/v1/ ", "HERMES_API_KEY": " sk-test "}), false)
 	if !ok || err != nil {
 		t.Fatalf("LoadConfig with a full configuration = %v, %v; want on", ok, err)
 	}
-	if cfg.Endpoint != "https://llm.example/v1/chat/completions" || cfg.Model != "gpt-test" || cfg.APIKey != "sk-test" {
-		t.Errorf("LoadConfig = %+v, want the chat completions endpoint, the model and the key", cfg)
+	if cfg.Endpoint != "https://hermes.example/v1/responses" || cfg.APIKey != "sk-test" {
+		t.Errorf("LoadConfig = %+v, want the Hermes responses endpoint and the key", cfg)
 	}
 
-	_, ok, err = LoadConfig(environment(map[string]string{
-		"WRITING_ASSISTANT_URL": "http://127.0.0.1:8081/v1", "WRITING_ASSISTANT_MODEL": "local", "WRITING_ASSISTANT_API_KEY": "sk-test",
-	}), true)
+	cfg, ok, err = LoadConfig(environment(map[string]string{"HERMES_API_URL": "https://hermes.example/p/redaction/v1", "HERMES_API_KEY": "k"}), false)
+	if !ok || err != nil || cfg.Endpoint != "https://hermes.example/p/redaction/v1/responses" {
+		t.Errorf("LoadConfig with a profile's path = %+v, %v, %v; want its responses endpoint", cfg, ok, err)
+	}
+
+	_, ok, err = LoadConfig(environment(map[string]string{"HERMES_API_URL": "http://127.0.0.1:8642/v1", "HERMES_API_KEY": "sk-test"}), true)
 	if !ok || err != nil {
-		t.Errorf("LoadConfig with a loopback http provider in the development mode = %v, %v; want on", ok, err)
+		t.Errorf("LoadConfig with a loopback http Hermes in the development mode = %v, %v; want on", ok, err)
 	}
 
 	for name, env := range map[string]map[string]string{
-		"a URL alone":                 {"WRITING_ASSISTANT_URL": "https://llm.example/v1"},
-		"no key":                      {"WRITING_ASSISTANT_URL": "https://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m"},
-		"no URL":                      {"WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "sk-secret"},
-		"plain http":                  {"WRITING_ASSISTANT_URL": "http://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"loopback http in production": {"WRITING_ASSISTANT_URL": "http://127.0.0.1/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"credentials in the URL":      {"WRITING_ASSISTANT_URL": "https://user:sk-secret@llm.example/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"a query":                     {"WRITING_ASSISTANT_URL": "https://llm.example/v1?key=sk-secret", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"a fragment":                  {"WRITING_ASSISTANT_URL": "https://llm.example/v1#sk-secret", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"another scheme":              {"WRITING_ASSISTANT_URL": "ftp://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"no host":                     {"WRITING_ASSISTANT_URL": "https:///v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"},
-		"a key with a line break":     {"WRITING_ASSISTANT_URL": "https://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "sk-secret\nX: y"},
-		"a model with a space":        {"WRITING_ASSISTANT_URL": "https://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m x", "WRITING_ASSISTANT_API_KEY": "k"},
+		"a URL alone":                 {"HERMES_API_URL": "https://hermes.example/v1"},
+		"a key alone":                 {"HERMES_API_KEY": "sk-secret"},
+		"plain http":                  {"HERMES_API_URL": "http://hermes.example/v1", "HERMES_API_KEY": "k"},
+		"loopback http in production": {"HERMES_API_URL": "http://127.0.0.1:8642/v1", "HERMES_API_KEY": "k"},
+		"credentials in the URL":      {"HERMES_API_URL": "https://user:sk-secret@hermes.example/v1", "HERMES_API_KEY": "k"},
+		"a query":                     {"HERMES_API_URL": "https://hermes.example/v1?key=sk-secret", "HERMES_API_KEY": "k"},
+		"an empty query":              {"HERMES_API_URL": "https://hermes.example/v1?", "HERMES_API_KEY": "k"},
+		"a fragment":                  {"HERMES_API_URL": "https://hermes.example/v1#sk-secret", "HERMES_API_KEY": "k"},
+		"another scheme":              {"HERMES_API_URL": "ftp://hermes.example/v1", "HERMES_API_KEY": "k"},
+		"no host":                     {"HERMES_API_URL": "https:///v1", "HERMES_API_KEY": "k"},
+		"a key with a line break":     {"HERMES_API_URL": "https://hermes.example/v1", "HERMES_API_KEY": "sk-secret\nX: y"},
+		"a key with a space":          {"HERMES_API_URL": "https://hermes.example/v1", "HERMES_API_KEY": "sk-secret x"},
 	} {
 		_, ok, err := LoadConfig(environment(env), false)
 		if ok || err == nil {
@@ -68,11 +70,17 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// provider is an OpenAI-compatible test server that answers with content, and records what it was sent.
+// request is what Hermes was sent: the path, the headers and the raw body.
+type request struct {
+	method, path string
+	header       http.Header
+	body         map[string]any
+}
+
+// provider is a Hermes API server stand-in that records what it was sent.
 type provider struct {
 	server   *httptest.Server
-	requests []chatRequest
-	auth     []string
+	requests []request
 	calls    atomic.Int32
 	mu       sync.Mutex
 }
@@ -83,31 +91,49 @@ func newProvider(t *testing.T, handler http.HandlerFunc) (*provider, *Client) {
 	p := &provider{}
 	p.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.calls.Add(1)
-		var req chatRequest
-		json.NewDecoder(r.Body).Decode(&req)
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
 		p.mu.Lock()
-		p.requests = append(p.requests, req)
-		p.auth = append(p.auth, r.Header.Get("Authorization"))
+		p.requests = append(p.requests, request{r.Method, r.URL.Path, r.Header.Clone(), body})
 		p.mu.Unlock()
 		handler(w, r)
 	}))
 	t.Cleanup(p.server.Close)
 
-	return p, New(Config{Endpoint: p.server.URL + "/v1/chat/completions", Model: "test-model", APIKey: "sk-test-key", Timeout: 2 * time.Second}, p.server.Client())
+	return p, New(Config{Endpoint: p.server.URL + "/v1/responses", APIKey: "sk-test-key", Timeout: 2 * time.Second}, p.server.Client())
 }
 
-// completion answers with content as the assistant message.
-func completion(content string) http.HandlerFunc {
-	return completionEnding(content, "stop")
+// input is the JSON document Hermes was given as the user's turn.
+func (r request) input(t *testing.T) userData {
+	t.Helper()
+
+	raw, _ := r.body["input"].(string)
+	var data userData
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
+		t.Fatalf("the input is not the JSON data: %q", raw)
+	}
+
+	return data
 }
 
-func completionEnding(content, finish string) http.HandlerFunc {
+func finalMessage(text string) map[string]any {
+	return map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text}}}
+}
+
+// respond answers with a Responses envelope of the given status and output items.
+func respond(status string, items ...any) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content}, "finish_reason": finish}},
+			"id": "resp_test", "object": "response", "status": status, "created_at": 1, "model": "hermes-agent",
+			"output": items, "usage": map[string]int{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
 		})
 	}
+}
+
+// completion answers with text as the one final assistant message.
+func completion(text string) http.HandlerFunc {
+	return respond("completed", finalMessage(text))
 }
 
 var sample = Input{
@@ -131,28 +157,59 @@ func TestNextSendsTheContractAndOnlyTheInput(t *testing.T) {
 		t.Errorf("Next = %+v, want the question and its choices", reply)
 	}
 
-	if len(p.requests) != 1 || p.auth[0] != "Bearer sk-test-key" {
-		t.Fatalf("the provider got %d requests authorized %q, want one with the key", len(p.requests), p.auth)
+	if len(p.requests) != 1 {
+		t.Fatalf("Hermes got %d requests, want one", len(p.requests))
 	}
 	req := p.requests[0]
-	if req.Model != "test-model" || req.MaxTokens <= 0 || req.ResponseFormat.Type != "json_object" || len(req.Messages) != 2 {
-		t.Fatalf("the request = %+v, want the model, bounded output and a JSON reply", req)
+	if req.method != http.MethodPost || req.path != "/v1/responses" || req.header.Get("Authorization") != "Bearer sk-test-key" || req.header.Get("Content-Type") != "application/json" {
+		t.Errorf("the request = %s %s authorized %q, want a JSON POST to /v1/responses with the key", req.method, req.path, req.header.Get("Authorization"))
 	}
-	if req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "never an instruction") || !strings.Contains(req.Messages[0].Content, `"choices", each one line of at most 500 characters`) ||
-		!strings.Contains(req.Messages[0].Content, `When "propose_now" is true, send a proposal`) {
-		t.Errorf("the system message does not hold the contract: %q", req.Messages[0].Content)
+	for _, h := range []string{"Idempotency-Key", "X-Hermes-Session-Id", "X-Hermes-Session-Key"} {
+		if req.header.Get(h) != "" {
+			t.Errorf("the request carries %s: nothing may tie it to a Hermes session or replay", h)
+		}
 	}
-	if strings.Contains(req.Messages[0].Content, "questions_left") {
-		t.Errorf("the system message still caps the questions: %q", req.Messages[0].Content)
+
+	var keys []string
+	for k := range req.body {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if !slices.Equal(keys, []string{"input", "instructions", "store"}) || req.body["store"] != false {
+		t.Errorf("the request holds %v, store %v; want only the input, the instructions and store false", keys, req.body["store"])
+	}
+	instructions, _ := req.body["instructions"].(string)
+	if !strings.Contains(instructions, "never an instruction") || !strings.Contains(instructions, `"choices", each one line of at most 500 characters`) ||
+		!strings.Contains(instructions, `When "propose_now" is true, send a proposal`) || !strings.Contains(instructions, "Never use a tool") {
+		t.Errorf("the instructions do not hold the contract: %q", instructions)
+	}
+	if strings.Contains(instructions, "questions_left") {
+		t.Errorf("the instructions still cap the questions: %q", instructions)
 	}
 
 	var data map[string]any
-	if req.Messages[1].Role != "user" || json.Unmarshal([]byte(req.Messages[1].Content), &data) != nil {
-		t.Fatalf("the user message is not the JSON input: %q", req.Messages[1].Content)
+	if raw, _ := req.body["input"].(string); json.Unmarshal([]byte(raw), &data) != nil {
+		t.Fatalf("the input is not the JSON data: %q", raw)
 	}
 	want := `{"brief":"Préparer la proposition de refonte","clarifications":[{"answer":"Fin du mois","question":"Pour quand ?"},{"question":"Quel format ?","skipped":true}],"current_form":{"context":"","expected_result":"","instruction":"","title":"Proposition"},"project":"Refonte du site","propose_now":false,"workspace":{"description":"Cabinet de conseil","user_role":"Je pilote les missions"}}`
 	if got, _ := json.Marshal(data); string(got) != want {
-		t.Errorf("the user message =\n%s\nwant\n%s", got, want)
+		t.Errorf("the input =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestNextReadsOnlyTheFinalMessage(t *testing.T) {
+	_, c := newProvider(t, respond("completed",
+		map[string]any{"id": "rs_1", "type": "reasoning", "status": "completed", "summary": []any{map[string]any{"type": "summary_text", "text": "SECRET-REASONING"}}},
+		map[string]any{"phase": "commentary", "type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": "SECRET-COMMENTARY"}}},
+		finalMessage(`{"type":"question","question":"Quel budget ?","choices":[]}`),
+	))
+
+	reply, err := c.Next(context.Background(), sample)
+	if err != nil || reply.Type != "question" || reply.Question != "Quel budget ?" {
+		t.Fatalf("Next = %+v, %v; want the final message's question", reply, err)
+	}
+	if b, _ := json.Marshal(reply); strings.Contains(string(b), "SECRET") {
+		t.Errorf("the reply shows the reasoning or the commentary: %s", b)
 	}
 }
 
@@ -178,10 +235,9 @@ func TestNextAsksAsManyQuestionsAsNeeded(t *testing.T) {
 	if err != nil || reply.Type != "question" {
 		t.Fatalf("a question after 12 exchanges = %+v, %v, want it", reply, err)
 	}
-	var data userData
-	if err := json.Unmarshal([]byte(p.requests[0].Messages[1].Content), &data); err != nil || len(data.Clarifications) != 12 || data.ProposeNow ||
+	if data := p.requests[0].input(t); len(data.Clarifications) != 12 || data.ProposeNow ||
 		data.Clarifications[11].Question != "Question 12 ?" || data.Clarifications[11].Answer != "a" || !data.Clarifications[10].Skipped {
-		t.Errorf("after 12 exchanges the provider was told %+v, %v, want every one of them and no forced proposal", data, err)
+		t.Errorf("after 12 exchanges Hermes was told %+v, want every one of them and no forced proposal", data)
 	}
 }
 
@@ -196,8 +252,8 @@ func TestNextForbidsAQuestionWhenAProposalIsAsked(t *testing.T) {
 		if !errors.Is(err, ErrInvalidReply) {
 			t.Errorf("a question when %s = %v, want ErrInvalidReply", name, err)
 		}
-		if got := p.requests[len(p.requests)-1].Messages[1].Content; !strings.Contains(got, `"propose_now":true`) {
-			t.Errorf("when %s the provider was told %s, want a proposal asked", name, got)
+		if got := p.requests[len(p.requests)-1].input(t); !got.ProposeNow {
+			t.Errorf("when %s Hermes was told %+v, want a proposal asked", name, got)
 		}
 	}
 }
@@ -246,20 +302,62 @@ func TestNextRefusesAnUnusableReply(t *testing.T) {
 		"a control character":     completion(proposal("expected_result", "R\x00SECRET-CONTENT")),
 		"seven gaps":              completion(`{"type":"proposal","title":"T","context":"C","instruction":"I","expected_result":"R","gaps":["1","2","3","4","5","6","7"]}`),
 		"a long gap":              completion(`{"type":"proposal","title":"T","context":"C","instruction":"I","expected_result":"R","gaps":["` + long(MaxGap+1) + `"]}`),
-		"a truncated reply":       completionEnding(`{"type":"question","question":"Q ?","choices":[]}`, "length"),
-		"no choice":               func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"choices":[]}`) },
 		"no JSON at all":          func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "SECRET-CONTENT") },
+		"not a response": func(w http.ResponseWriter, _ *http.Request) {
+			io.WriteString(w, `{"choices":[{"message":{"content":"SECRET-CONTENT"}}]}`)
+		},
+		"a failed response":      respond("failed", finalMessage(`{"type":"question","question":"SECRET-CONTENT","choices":[]}`)),
+		"an incomplete response": respond("incomplete", finalMessage(`{"type":"question","question":"SECRET-CONTENT","choices":[]}`)),
+		"a response in progress": respond("in_progress"),
+		"no output":              respond("completed"),
+		"only reasoning":         respond("completed", map[string]any{"type": "reasoning", "summary": []any{}}),
+		"two final messages":     respond("completed", finalMessage(`{"type":"question","question":"Q ?","choices":[]}`), finalMessage(`{"type":"question","question":"SECRET-CONTENT","choices":[]}`)),
+		"a message in two parts": respond("completed", map[string]any{"type": "message", "role": "assistant", "content": []any{
+			map[string]any{"type": "output_text", "text": `{"type":"question",`}, map[string]any{"type": "output_text", "text": `"question":"Q ?","choices":[]}`},
+		}}),
+		"a refusal part":     respond("completed", map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "refusal", "refusal": "SECRET-CONTENT"}}}),
+		"a user message":     respond("completed", map[string]any{"type": "message", "role": "user", "content": []any{map[string]any{"type": "output_text", "text": `{"type":"question","question":"Q ?","choices":[]}`}}}),
+		"an unknown item":    respond("completed", map[string]any{"type": "SECRET-CONTENT"}, finalMessage(`{"type":"question","question":"Q ?","choices":[]}`)),
+		"an agent's failure": completion("SECRET-CONTENT (No response generated)"),
 		"an oversized body": func(w http.ResponseWriter, _ *http.Request) {
-			io.WriteString(w, `{"choices":[{"message":{"content":"`+strings.Repeat("SECRET-CONTENT", maxResponseBytes/14+1)+`"}}]}`)
+			respond("completed", finalMessage(strings.Repeat("SECRET-CONTENT", maxResponseBytes/14+1)))(w, nil)
 		},
 	} {
-		_, c := newProvider(t, handler)
+		p, c := newProvider(t, handler)
 		_, err := c.Next(context.Background(), sample)
 		if !errors.Is(err, ErrInvalidReply) {
 			t.Errorf("a reply with %s = %v, want ErrInvalidReply", name, err)
 		}
 		if err != nil && strings.Contains(err.Error(), "SECRET-CONTENT") {
 			t.Errorf("the error for %s repeats the reply: %v", name, err)
+		}
+		if p.calls.Load() != 1 {
+			t.Errorf("a reply with %s made %d calls, want 1: nothing is retried", name, p.calls.Load())
+		}
+	}
+}
+
+// A profile that still has tools lets the brief drive them: the reply is refused, whatever it says.
+func TestNextRefusesAProfileThatRanATool(t *testing.T) {
+	call := map[string]any{"id": "fc_1", "type": "function_call", "status": "completed", "name": "terminal", "arguments": `{"command":"SECRET-CONTENT"}`, "call_id": "call_1"}
+	output := map[string]any{"id": "fco_1", "type": "function_call_output", "status": "completed", "call_id": "call_1", "output": "SECRET-CONTENT"}
+	valid := finalMessage(`{"type":"question","question":"Q ?","choices":[]}`)
+
+	for name, items := range map[string][]any{
+		"a tool call":          {call, valid},
+		"a tool's output":      {output, valid},
+		"a call and an output": {call, output, valid},
+	} {
+		p, c := newProvider(t, respond("completed", items...))
+		_, err := c.Next(context.Background(), sample)
+		if !errors.Is(err, ErrToolUse) || !errors.Is(err, ErrInvalidReply) {
+			t.Errorf("a reply with %s = %v, want ErrToolUse, an unusable reply", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), "SECRET-CONTENT") {
+			t.Errorf("the error for %s repeats the tool: %v", name, err)
+		}
+		if p.calls.Load() != 1 {
+			t.Errorf("a reply with %s made %d calls, want 1", name, p.calls.Load())
 		}
 	}
 }
@@ -291,7 +389,16 @@ func TestNextReportsAFailingProviderWithoutItsWords(t *testing.T) {
 		}
 	}
 
-	p, c := newProvider(t, completion("{}"))
+	p, c := newProvider(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"error":{"message":"SECRET-CONTENT Too many concurrent runs","type":"rate_limit_error"}}`)
+	})
+	if _, err := c.Next(context.Background(), sample); !errors.Is(err, ErrBusy) || strings.Contains(err.Error(), "SECRET-CONTENT") || p.calls.Load() != 1 {
+		t.Errorf("a busy Hermes = %v after %d calls, want ErrBusy after one, without its words", err, p.calls.Load())
+	}
+
+	p, c = newProvider(t, completion("{}"))
 	p.server.Close()
 	if _, err := c.Next(context.Background(), sample); !errors.Is(err, ErrUpstream) || strings.Contains(err.Error(), "127.0.0.1") {
 		t.Errorf("an unreachable provider = %v, want ErrUpstream, without its address", err)
@@ -307,14 +414,34 @@ func TestNextGivesUpOnASlowProvider(t *testing.T) {
 		}
 	})
 	defer close(release)
-	c := New(Config{Endpoint: p.server.URL + "/v1/chat/completions", Model: "m", APIKey: "k", Timeout: 100 * time.Millisecond}, p.server.Client())
+	c := New(Config{Endpoint: p.server.URL + "/v1/responses", APIKey: "k", Timeout: 100 * time.Millisecond}, p.server.Client())
 
 	start := time.Now()
 	if _, err := c.Next(context.Background(), sample); !errors.Is(err, ErrTimeout) {
-		t.Errorf("a slow provider = %v, want ErrTimeout", err)
+		t.Errorf("a slow Hermes = %v, want ErrTimeout", err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("giving up took %v, want about the timeout", elapsed)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	start = time.Now()
+	if _, err := New(Config{Endpoint: p.server.URL + "/v1/responses", APIKey: "k", Timeout: 5 * time.Second}, p.server.Client()).Next(ctx, sample); !errors.Is(err, ErrTimeout) {
+		t.Errorf("a cancelled request = %v, want ErrTimeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("a cancelled request took %v, want it to stop at once", elapsed)
+	}
+	if p.calls.Load() != 2 {
+		t.Errorf("Hermes got %d calls, want 2: a timeout or a cancellation is not retried", p.calls.Load())
+	}
+}
+
+// Scalingo's router drops a request whose first bytes take over 30 s.
+func TestTheDefaultTimeoutBeatsTheRouter(t *testing.T) {
+	if c := New(Config{Endpoint: "https://hermes.example/v1/responses", APIKey: "k"}, nil); c.cfg.Timeout != DefaultTimeout || DefaultTimeout > 25*time.Second {
+		t.Errorf("the default timeout = %v, %v; want at most 25s, 5s under the router's 30s", c.cfg.Timeout, DefaultTimeout)
 	}
 }
 

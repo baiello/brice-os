@@ -48,7 +48,7 @@ func (s *server) assistTask(c fiber.Ctx) error {
 
 	reply, err := s.cfg.assistant.Next(c.Context(), in)
 	if err != nil {
-		// The error names what failed, never what the provider or the user wrote.
+		// The error names what failed, never what Hermes or the user wrote.
 		log.Printf("writing assistant: %v", err)
 
 		switch {

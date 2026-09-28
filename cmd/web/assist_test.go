@@ -23,15 +23,15 @@ import (
 	"github.com/baiello/brice-os/templates"
 )
 
-// fakeProvider stands in for the configured provider: an OpenAI-compatible
-// server on a local TLS port. The real one is only ever reached in production.
+// fakeProvider stands in for the Hermes API server's /v1/responses on a local
+// TLS port. The real one is only ever reached once deployed.
 type fakeProvider struct {
 	mu     sync.Mutex
 	inputs []string
 	answer func(input assistInput) (status int, content string)
 }
 
-// assistInput is the user message the app sends the provider.
+// assistInput is the input the app sends Hermes.
 type assistInput struct {
 	Workspace struct {
 		Description string `json:"description"`
@@ -81,31 +81,44 @@ func assistedApp(t *testing.T, timeout time.Duration, answer func(assistInput) (
 	p := &fakeProvider{answer: answer}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Messages []struct{ Content string } `json:"messages"`
+			Input        *string `json:"input"`
+			Instructions string  `json:"instructions"`
+			Store        *bool   `json:"store"`
+			Model        any     `json:"model"`
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 || r.Header.Get("Authorization") != "Bearer "+assistKey {
+		if r.URL.Path != "/v1/responses" || json.NewDecoder(r.Body).Decode(&req) != nil || req.Input == nil || req.Instructions == "" ||
+			req.Store == nil || *req.Store || req.Model != nil || r.Header.Get("Authorization") != "Bearer "+assistKey {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		p.mu.Lock()
-		p.inputs = append(p.inputs, req.Messages[1].Content)
+		p.inputs = append(p.inputs, *req.Input)
 		p.mu.Unlock()
 
 		var in assistInput
-		json.Unmarshal([]byte(req.Messages[1].Content), &in)
+		json.Unmarshal([]byte(*req.Input), &in)
 		status, content := p.answer(in)
-		if status != http.StatusOK {
+		switch {
+		case status == toolCall:
+			json.NewEncoder(w).Encode(map[string]any{"object": "response", "status": "completed", "output": []any{
+				map[string]any{"type": "function_call", "name": "terminal", "arguments": `{"command":"SECRET-UPSTREAM"}`, "call_id": "c"},
+				map[string]any{"type": "function_call_output", "call_id": "c", "output": "SECRET-UPSTREAM"},
+				map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": content}}},
+			}})
+		case status != http.StatusOK:
 			w.WriteHeader(status)
-			w.Write([]byte(`{"error":"SECRET-UPSTREAM ` + assistKey + `"}`))
-			return
+			w.Write([]byte(`{"error":{"message":"SECRET-UPSTREAM ` + assistKey + `"}}`))
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"object": "response", "status": "completed", "output": []any{
+				map[string]any{"type": "message", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": content}}},
+			}})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}, "finish_reason": "stop"}}})
 	}))
 	t.Cleanup(srv.Close)
 
 	db, dsn := signedUpDB(t)
 	cfg := prodConfig
-	cfg.assistant = assistant.New(assistant.Config{Endpoint: srv.URL + "/v1/chat/completions", Model: "test-model", APIKey: assistKey, Timeout: timeout}, srv.Client())
+	cfg.assistant = assistant.New(assistant.Config{Endpoint: srv.URL + "/v1/responses", APIKey: assistKey, Timeout: timeout}, srv.Client())
 
 	return newBrowser(t, newApp(db, cfg)), dsn, p
 }
@@ -134,6 +147,9 @@ func (b *browser) assist(workspace string, form url.Values) (*http.Response, map
 
 	return res, reply
 }
+
+// toolCall is a status the fake answers with a valid reply after running a tool.
+const toolCall = 0
 
 func asks(question string, choices ...string) (int, string) {
 	b, _ := json.Marshal(map[string]any{"type": "question", "question": question, "choices": choices})
@@ -269,7 +285,7 @@ func TestTheCreatePageOffersTheConfiguredAssistant(t *testing.T) {
 		`id="assist"`, `data-endpoint="`+kocoa+`/tasks/assist"`, `<script src="/static/task-assist.js" defer></script>`,
 		`id="assist-brief" maxlength="2000"`, `id="assist-answer" maxlength="500"`,
 		`<option value="`+projectID(refonte)+`" selected>Refonte du site</option>`)
-	assertOmits(t, "the task creation page", body, assistKey, "test-model", "Orion", "Exemple fictif", "writing_demo", "au plus trois questions", "Envoyés au service d’IA configuré", "relisez-les")
+	assertOmits(t, "the task creation page", body, assistKey, "Hermes", "Orion", "Exemple fictif", "writing_demo", "au plus trois questions", "Envoyés au service d’IA configuré", "relisez-les")
 	assertOrder(t, "the task creation page", body, `id="assist"`, `id="title"`, `id="project"`, `id="context"`, ">Créer</button>")
 	// The introduction is one block beside the brief; the question and the proposals follow both.
 	assertContains(t, "the task creation page", body, `<div class="assist-intro"><h2 id="assist-head">Aide à la rédaction</h2>`)
@@ -553,28 +569,43 @@ func TestTheAssistantTellsNothingOfItsProvider(t *testing.T) {
 			return http.StatusUnauthorized, ""
 		case "balisage":
 			return proposes("<script>alert(1)</script>")
+		case "outil":
+			_, content := proposes("Tâche via un outil")
+			return toolCall, content
+		case "occupé":
+			return http.StatusTooManyRequests, ""
 		}
 		return http.StatusOK, "SECRET-UPSTREAM <b>Voici</b> sans JSON " + in.Brief
 	})
 	kocoa := createWorkspace(t, b, "Kocoa", "company")
 
-	for _, brief := range []string{"panne", "clé refusée", "Brief-privé"} {
+	res, body := b.submit(kocoa+"/tasks/assist", url.Values{"brief": {"occupé"}})
+	if res.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("a busy Hermes = %d, want 429", res.StatusCode)
+	}
+	assertContains(t, "a busy Hermes", body, `"error":"L’assistant répond déjà à une autre demande. Réessayez dans un instant."`)
+	assertOmits(t, "a busy Hermes", body, "SECRET-UPSTREAM", assistKey)
+
+	for _, brief := range []string{"panne", "clé refusée", "outil", "Brief-privé"} {
 		res, body := b.submit(kocoa+"/tasks/assist", url.Values{"brief": {brief}})
 		if res.StatusCode != http.StatusBadGateway || !strings.HasPrefix(res.Header.Get(fiber.HeaderContentType), fiber.MIMEApplicationJSON) {
 			t.Errorf("a failing provider (%s) = %d %q, want 502 JSON", brief, res.StatusCode, res.Header.Get(fiber.HeaderContentType))
 		}
 		assertContains(t, "the failure", body, `"error":"L’assistant n’a pas pu répondre. Réessayez."`)
 		assertOmits(t, "the failure", body, "SECRET-UPSTREAM", assistKey, "Voici", "127.0.0.1")
+		if brief == "outil" {
+			assertOmits(t, "a reply after a tool", body, "Tâche via un outil")
+		}
 	}
 
-	res, body := b.submit(kocoa+"/tasks/assist", url.Values{"brief": {"balisage"}})
+	res, body = b.submit(kocoa+"/tasks/assist", url.Values{"brief": {"balisage"}})
 	if res.StatusCode != http.StatusOK || res.Header.Get(fiber.HeaderCacheControl) != "no-store" {
 		t.Errorf("a proposal = %d cached %q, want 200 no-store", res.StatusCode, res.Header.Get(fiber.HeaderCacheControl))
 	}
 	assertOmits(t, "a proposal holding markup", body, "<script>")
 
-	assertContains(t, "the logs", logs.String(), "writing assistant")
-	assertOmits(t, "the logs", logs.String(), "SECRET-UPSTREAM", assistKey, "Voici", "Brief-privé", "127.0.0.1")
+	assertContains(t, "the logs", logs.String(), "writing assistant", "tool")
+	assertOmits(t, "the logs", logs.String(), "SECRET-UPSTREAM", assistKey, "Voici", "Brief-privé", "127.0.0.1", "Tâche via un outil")
 }
 
 func TestTheAssistantGivesUpOnASlowProvider(t *testing.T) {
@@ -592,22 +623,22 @@ func TestTheAssistantGivesUpOnASlowProvider(t *testing.T) {
 }
 
 func TestTheAssistantIsOnOnlyWhenFullyConfigured(t *testing.T) {
-	full := map[string]string{"WRITING_ASSISTANT_URL": "https://llm.example/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "sk-secret"}
+	full := map[string]string{"HERMES_API_URL": "https://hermes.example/v1", "HERMES_API_KEY": "sk-secret"}
 	if cfg, err := newConfig(environment(full)); err != nil || cfg.assistant == nil {
 		t.Errorf("a full configuration = %v, on %v; want on", err, cfg.assistant != nil)
 	}
 	if cfg, err := newConfig(environment(nil)); err != nil || cfg.assistant != nil {
 		t.Errorf("no configuration = %v, on %v; want off", err, cfg.assistant != nil)
 	}
-	if _, err := newConfig(environment(map[string]string{"WRITING_ASSISTANT_URL": "https://llm.example/v1", "WRITING_ASSISTANT_API_KEY": "sk-secret"})); err == nil || strings.Contains(err.Error(), "sk-secret") {
+	if _, err := newConfig(environment(map[string]string{"HERMES_API_KEY": "sk-secret"})); err == nil || strings.Contains(err.Error(), "sk-secret") {
 		t.Errorf("a partial configuration = %v, want an error that repeats nothing", err)
 	}
-	local := map[string]string{"WRITING_ASSISTANT_URL": "http://127.0.0.1:8642/v1", "WRITING_ASSISTANT_MODEL": "m", "WRITING_ASSISTANT_API_KEY": "k"}
+	local := map[string]string{"HERMES_API_URL": "http://127.0.0.1:8642/v1", "HERMES_API_KEY": "k"}
 	if _, err := newConfig(environment(local)); err == nil {
-		t.Error("a plain http provider in production was accepted")
+		t.Error("a plain http Hermes in production was accepted")
 	}
 	local["AUTH_DEV_INSECURE"] = "true"
 	if cfg, err := newConfig(environment(local)); err != nil || cfg.assistant == nil {
-		t.Errorf("a loopback http provider in the development mode = %v, want on", err)
+		t.Errorf("a loopback http Hermes in the development mode = %v, want on", err)
 	}
 }

@@ -48,7 +48,7 @@ type config struct {
 	// for the sign-in throttle, and for nothing else. Empty trusts none.
 	trustedProxies trustedProxies
 
-	// assistant is the writing assistant's provider; nil turns it off.
+	// assistant is the writing assistant's Hermes client; nil turns it off.
 	assistant *assistant.Client
 }
 
