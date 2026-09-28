@@ -23,6 +23,8 @@
   var exchanges = [];
   var current = "";
   var pending = null;
+  // seen holds each field as it read when its box was last set, so that text typed since is never replaced unseen.
+  var seen = {};
 
   // show keeps the brief in view, with the question or the proposal under it.
   function show(step) {
@@ -36,12 +38,13 @@
     box.setAttribute("aria-busy", on ? "true" : "false");
     box.querySelectorAll("button").forEach(function (b) { b.disabled = on; });
     if (!on) answerButton.disabled = !answer.value.trim();
-    status.textContent = on ? "L’assistant réfléchit… cela peut prendre jusqu’à une minute." : "";
+    status.textContent = on ? "L’assistant réfléchit… cela peut prendre jusqu’à 30 secondes." : "";
   }
 
   var login = box.querySelector("[data-assist-login]");
   var signedOut = "Votre session a expiré. Reconnectez-vous dans un autre onglet, puis cliquez sur « Réessayer » : le brief, vos réponses et le formulaire sont conservés.";
   var staleToken = "Cette page n’est plus reconnue, sans doute après une reconnexion dans un autre onglet. Cliquez sur « Réessayer » : un nouveau jeton sera récupéré, rien de ce que vous avez saisi n’est perdu.";
+  var edited = "Le brief ou le formulaire a été modifié pendant que l’assistant réfléchissait : sa réponse est écartée. Cliquez sur « Réessayer » pour l’interroger sur le texte actuel en gardant vos réponses, ou sur « Recommencer avec ce brief » pour les écarter si le brief a beaucoup changé.";
   var tooLong = "La conversation est devenue trop longue pour être envoyée. Vos réponses sont conservées, mais cette requête ne peut aboutir : raccourcissez le brief ou les champs du formulaire, ou recommencez avec un brief qui reprend l’essentiel.";
   // stale is set once a request is refused for its session or its token: the next one first fetches a fresh token.
   var stale = false;
@@ -82,8 +85,13 @@
     error.hidden = true;
     applied.hidden = true;
     busy(true);
-    (stale ? refresh() : Promise.resolve()).then(function () { return post(next, finish); }).then(function (reply) {
+    var sent;
+    (stale ? refresh() : Promise.resolve()).then(function () {
+      sent = inputs();
+      return post(next, finish);
+    }).then(function (reply) {
       busy(false);
+      if (inputs() !== sent) return fail(edited);
       exchanges = pending.exchanges;
       if (reply.type === "question") ask(reply);
       else propose(reply);
@@ -92,6 +100,11 @@
       if (e.refused) stale = true;
       fail(e instanceof TypeError ? "Le serveur est injoignable. Vérifiez la connexion, puis réessayez." : e.message, e.signIn);
     });
+  }
+
+  // inputs is what a reply depends on besides the exchanges.
+  function inputs() {
+    return JSON.stringify([brief.value, form.elements.project.value].concat(fields.map(function (f) { return form.elements[f].value; })));
   }
 
   function post(next, finish) {
@@ -151,6 +164,7 @@
     box.querySelectorAll("[data-assist-prop]").forEach(function (row) {
       var f = row.getAttribute("data-assist-prop");
       var filled = form.elements[f].value.trim() !== "";
+      seen[f] = form.elements[f].value;
       row.querySelector("#assist-" + f).value = reply[f] || "";
       // A field that already holds text is only replaced if its box is checked by hand.
       row.querySelector("input[type=checkbox]").checked = !filled;
@@ -201,17 +215,37 @@
     brief.focus();
   });
 
+  // A box checked by hand accepts the field as it then reads.
+  box.querySelectorAll("[data-assist-prop]").forEach(function (row) {
+    var f = row.getAttribute("data-assist-prop");
+    row.querySelector("input[type=checkbox]").addEventListener("change", function (e) {
+      if (e.target.checked) seen[f] = form.elements[f].value;
+    });
+  });
+
   box.querySelector("[data-assist-apply]").addEventListener("click", function () {
-    var n = 0;
+    var n = 0, kept = 0;
     box.querySelectorAll("[data-assist-prop]").forEach(function (row) {
-      if (!row.querySelector("input[type=checkbox]").checked) return;
+      var check = row.querySelector("input[type=checkbox]");
+      if (!check.checked) return;
       var f = row.getAttribute("data-assist-prop");
-      form.elements[f].value = row.querySelector("#assist-" + f).value;
+      var value = form.elements[f].value;
+      // Text typed since the box was set keeps its place, and its box is cleared for a deliberate second choice.
+      if (value !== seen[f] && value.trim() !== "") {
+        check.checked = false;
+        row.querySelector("[data-assist-filled]").hidden = false;
+        kept++;
+        return;
+      }
+      form.elements[f].value = seen[f] = row.querySelector("#assist-" + f).value;
       n++;
     });
-    applied.textContent = n === 0
-      ? "Aucune case cochée : le formulaire n’a pas changé."
-      : (n > 1 ? n + " champs remplis" : "1 champ rempli") + " ci-dessous, modifiables librement. Rien n’est enregistré avant « Créer ».";
+    applied.textContent = (n === 0
+      ? "Aucun champ rempli : le formulaire n’a pas changé."
+      : (n > 1 ? n + " champs remplis" : "1 champ rempli") + " ci-dessous, modifiables librement. Rien n’est enregistré avant « Créer ».")
+      + (kept === 0 ? ""
+        : kept === 1 ? " 1 champ modifié depuis la proposition n’a pas été remplacé : cochez à nouveau sa case puis « Appliquer au formulaire » pour le remplacer."
+        : " " + kept + " champs modifiés depuis la proposition n’ont pas été remplacés : cochez à nouveau leur case puis « Appliquer au formulaire » pour les remplacer.");
     applied.hidden = false;
     applied.focus();
   });
